@@ -54,7 +54,7 @@
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "prettier": "3.10.3",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "prettier": {
     "printWidth": 110,
