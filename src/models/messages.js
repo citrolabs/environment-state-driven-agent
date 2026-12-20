@@ -38,7 +38,7 @@ function measure(message) {
   return Buffer.byteLength(metadata) + payload;
 }
 
-export function encode(input, params, responses = false, budget = 45 * 1024 * 1024) {
+export function requestBody(input, params, responses = false, budget = 45 * 1024 * 1024) {
   const { instructions, goal, text, frames = [], history = [] } = input;
   const messages = [];
   const body = responses ? { ...params, instructions, input: messages } : { ...params, messages };
@@ -61,5 +61,9 @@ export function encode(input, params, responses = false, budget = 45 * 1024 * 10
     if (left < 0) break;
     messages[slot] = message;
   }
-  return JSON.stringify(body);
+  return body;
+}
+
+export function encode(...args) {
+  return JSON.stringify(requestBody(...args));
 }

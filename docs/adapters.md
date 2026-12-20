@@ -26,7 +26,9 @@ See [the runnable example](../examples/offline.js) for the matching environment.
 - Respect the signal and never retry an action yourself. Throw an error with `retry: true` for a transient transport failure. Only include public, fixed error messages.
 - Provide a stable `route` identifier without keys for resumable tasks. A provider or endpoint switch must not silently forward previous screenshots to a new destination.
 - A model can implement `prefetch(frame, signal)` and `close()`. Scope caches to one invocation. Release any remote files on close. Use a fresh adapter instance for a new run.
-- [OpenAI](../src/models/openai.js) normalizes Responses or Chat Completions. [DeepSeek](../src/models/deepseek.js) adds its chat fields and optional file store. Their shared encoder budgets images by turn.
+- [OpenAI](../src/models/openai.js) normalizes Responses or Chat Completions. [DeepSeek](../src/models/deepseek.js) adds its chat fields and optional file store. [Codex](../src/models/codex.js) uses the local app server with ChatGPT sign-in. Their shared encoder budgets images by turn.
+
+All three SDK adapters accept `model`, `effort` and `timeoutMs`. Use `codex()` with no key or `openai({ apiKey, model: 'gpt-6.3-astra', effort: 'low' })`. [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) accepts `low`, `medium`, `high`, `xhigh` and `max`. [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) also accepts `none`. [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/) uses `none`, `low`, `high` or `max`. An omitted effort or `auto` selects `low` for Astra and `none` otherwise. A 60,000 ms deadline covers one decision. A timeout or transient connection failure can trigger up to two retries through the core. User cancellation and provider rejections of unsupported settings do not retry.
 
 ## Add an environment
 

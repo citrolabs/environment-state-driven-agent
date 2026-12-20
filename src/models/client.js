@@ -1,3 +1,4 @@
+import { retryableHttp, timedModel } from './settings.js';
 import { encode } from './messages.js';
 import { timedJSON } from './transport.js';
 
@@ -20,11 +21,11 @@ function readUsage(raw) {
   };
 }
 
-export function chatReply(data) {
+export function chatReply(data, effort = 'none') {
   const first = data?.choices?.[0];
   if (first?.message?.refusal || first?.finish_reason === 'content_filter')
     throw Error('The model declined this request.');
-  if (first?.message?.tool_calls || first?.message?.reasoning_content)
+  if (first?.message?.tool_calls || (effort === 'none' && first?.message?.reasoning_content))
     throw Error('Unexpected tool or reasoning content.');
   if (!['stop', 'length'].includes(first?.finish_reason)) throw Error('Unexpected chat completion status.');
   return { text: first.message?.content ?? '', truncated: first.finish_reason === 'length' };
@@ -33,6 +34,7 @@ export function chatReply(data) {
 // Keep provider text, credentials and opaque transport errors out of diagnostics.
 export function client({
   apiKey,
+  settings,
   fetch: send = globalThis.fetch,
   url,
   params,
@@ -42,13 +44,12 @@ export function client({
   price,
 }) {
   if (!apiKey?.trim()) throw Error('An API key is required.');
-  const request = async (input) => {
-    const { signal = new AbortController().signal, network = {} } = input;
+  const request = timedModel(settings, async (input, signal) => {
+    const { network = {} } = input;
     const start = performance.now();
     signal.throwIfAborted();
     const prepared = files ? await files.prepare(input, signal, network, start) : input;
     const body = encode(prepared, params, responses);
-    const timeout = AbortSignal.timeout(30_000);
     let response, data;
     try {
       ({ response, data } = await timedJSON(
@@ -59,15 +60,14 @@ export function client({
           headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
           body,
           redirect: 'error',
-          signal: AbortSignal.any([signal, timeout]),
+          signal,
         },
         network,
         start,
       ));
     } catch {
       signal.throwIfAborted();
-      const kind = timeout.aborted ? 'timeout' : 'transport';
-      throw Object.assign(Error('Model request failed (' + kind + ').'), { kind, retry: true });
+      throw Object.assign(Error('Model request failed (transport).'), { kind: 'transport', retry: true });
     }
     if (!response.ok) {
       const status = response.status;
@@ -81,7 +81,7 @@ export function client({
         {
           kind: 'http',
           http: status,
-          retry: status === 429 || status === 408 || status >= 500,
+          retry: retryableHttp(status),
           delay: Number.isFinite(delay) ? delay : 0,
         },
       );
@@ -92,13 +92,13 @@ export function client({
       if (cost) usage.costNanoCny = cost.costNanoCny;
     }
     try {
-      const reply = decode(data);
+      const reply = decode(data, settings.effort);
       if (typeof reply.text !== 'string') throw Error('Expected a text response.');
       return { ...reply, usage };
     } catch (error) {
       throw Object.assign(error, { usage });
     }
-  };
+  });
   if (files) Object.assign(request, { prefetch: files.prefetch, close: files.close });
   request.route = url + '#' + params.model;
   return request;

@@ -25,7 +25,7 @@ const invoke = (...args) => spawnSync(process.execPath, [cli, ...args], { env: {
 test('CLI validates options before opening a task or prompting for credentials', () => {
   const example = JSON.parse(readFileSync(sample, 'utf8'));
   assert.ok(example.deepseek.apiKey === '' && example.openai.apiKey === '', 'Keep the example keys blank.');
-  assert.equal(example.openai.model, 'gpt-6.1-terra');
+  assert.equal(example.openai.model, 'gpt-6.3-astra');
   assert.equal(example.deepseek.model, 'deepseek-flash');
   const help = invoke('--help');
   assert.equal(help.status, 0);
@@ -38,8 +38,13 @@ test('CLI validates options before opening a task or prompting for credentials',
   assert.match(help.stdout, /config\.local\.json/);
   for (const [args, why] of [
     [['--rounds', '501'], /500/],
+    [['--timeout-ms', '0'], /timeoutMs/],
+    [['--provider', 'openai', '--effort', 'none'], /effort/],
     [['--browser', 'chrome'], /Chrome/],
     [['--provider', 'unknown'], /provider/],
+    [['--provider', 'codex', '--model', 'unknown'], /gpt-6.3-astra/],
+    [['--provider', 'codex', '--base-url', 'https://example.com'], /OpenAI/],
+    [['--provider', 'codex', '--inline-images'], /inline/],
     [['--api', 'chat'], /OpenAI/],
     [['--url', 'file:///etc'], /HTTPS/],
     [['--resume', '0000000000000000', '--provider', 'openai'], /OPENAI_API_KEY/],
@@ -90,14 +95,25 @@ test('a provider override selects its own model and key, without contacting any 
   };
   assert.match(run(), /responses#gpt-test[\s\S]*Session not found/);
   assert.match(run('--provider', 'deepseek'), /DEEPSEEK_API_KEY/);
+  config.openai = { ...config.openai, effort: 'high', timeoutMs: 1234 };
+  writeFileSync(file, JSON.stringify(config));
+  assert.match(run(), /reasoning high.*1234 ms/);
+  assert.match(run('--effort', 'low', '--timeout-ms', '9876'), /reasoning low.*9876 ms/);
   config.deepseek.apiKey = 'sk-' + 'test'.repeat(7);
   writeFileSync(file, JSON.stringify(config));
   assert.match(run('--provider', 'deepseek'), /completions#deepseek-test/);
   assert.match(run('--model', 'gpt-custom'), /responses#gpt-custom/);
+  assert.match(run('--provider', 'codex'), /codex:\/\/chatgpt#gpt-6\.3-astra.*low[\s\S]*Session not found/);
+  assert.match(
+    run('--provider', 'codex', '--model', 'gpt-6.1-terra'),
+    /codex:\/\/chatgpt#gpt-6\.1-terra.*none[\s\S]*Session not found/,
+  );
   writeFileSync(file, JSON.stringify(config).slice(0, -1) + ', broken}');
   assert.match(run(), /Invalid configuration/);
   writeFileSync(file, JSON.stringify({ defaultProvider: 'unknown' }));
-  assert.match(run(), /provider openai or deepseek/);
+  assert.match(run(), /provider .*codex/);
+  writeFileSync(file, JSON.stringify({ codex: { apiKey: config.openai.apiKey } }));
+  assert.match(run('--provider', 'codex'), /Invalid configuration/);
   writeFileSync(file, JSON.stringify({ openai: { apiKey: 123 } }));
   assert.match(run(), /openai.apiKey/);
   writeFileSync(file, JSON.stringify({ openai: { model: config.openai.apiKey } }));

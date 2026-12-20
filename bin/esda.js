@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { limits } from '../src/core/loop.js';
 import { deepseek } from '../src/models/deepseek.js';
 import { openai } from '../src/models/openai.js';
+import { codex } from '../src/models/codex.js';
 import { diagnose, loadBrowser, requireEgo } from '../src/runtime/setup.js';
 import { hasCheckpoint } from '../src/runtime/session.js';
 import { resolveConfig } from '../src/runtime/config.js';
@@ -18,8 +19,10 @@ const help = `ESDA · Environment State Driven Agent
   esda --resume ID [options] ["Clarification"]
 
   --config PATH      Use this JSON file instead of the project's config.local.json
-  --provider NAME    Override defaultProvider with deepseek or openai
+  --provider NAME    Select deepseek, openai or codex (ChatGPT login, no API key)
   --model ID         Override the selected provider's model
+  --effort LEVEL     Reasoning effort (auto selects the model default)
+  --timeout-ms N     Model attempt timeout in milliseconds (default 60000)
   --api MODE         OpenAI responses (default) or chat
   --base-url URL     Trusted OpenAI API root, including /v1
   --inline-images    Inline DeepSeek images instead of using temporary files
@@ -38,7 +41,8 @@ const help = `ESDA · Environment State Driven Agent
 
 Budgets span resumptions. Up to ${limits.requests} requests, ${limits.inputs} inputs and ${limits.durationMs / 60000} minutes.
 Default provider without a config file is deepseek.
-Use DEEPSEEK_API_KEY or OPENAI_API_KEY, then the local apiKey, then the hidden prompt.`;
+For API providers, use DEEPSEEK_API_KEY or OPENAI_API_KEY, then the local apiKey, then the hidden prompt.
+Codex defaults to gpt-6.3-astra (low). Use --model gpt-6.1-terra for effort none.`;
 
 const string = { type: 'string' },
   flag = { type: 'boolean' };
@@ -47,6 +51,8 @@ async function main() {
     config: string,
     provider: string,
     model: string,
+    effort: string,
+    'timeout-ms': string,
     api: string,
     'base-url': string,
     'inline-images': flag,
@@ -77,10 +83,13 @@ async function main() {
   if (doctor && v.resume) throw Error('Doctor cannot resume a task. Remove --resume to check setup.');
   const { checkBrowser, runBrowser } = await loadBrowser(doctor);
   checkBrowser(v.browser);
-  const { provider, model: modelId, localKey } = resolveConfig(v);
+  const { provider, localKey, ...optionsForModel } = resolveConfig({
+    ...v,
+    timeoutMs: v['timeout-ms'] === undefined ? undefined : Number(v['timeout-ms']),
+  });
   const gpt = provider === 'openai';
   if (!gpt && (v.api || v['base-url'])) throw Error('--api and --base-url apply only to OpenAI.');
-  if (gpt && v['inline-images']) throw Error('OpenAI already uses inline images.');
+  if (provider !== 'deepseek' && v['inline-images']) throw Error('--inline-images applies only to DeepSeek.');
   if (v.api && !['responses', 'chat'].includes(v.api)) throw Error('Choose responses or chat.');
   if (v.verified && !v.resume) throw Error('--verified requires --resume.');
   if (v.url && v.resume) throw Error('Cannot override the starting URL on resume.');
@@ -88,13 +97,25 @@ async function main() {
   const rounds = Number(v.rounds ?? limits.requests);
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > limits.requests)
     throw Error('Use --rounds 1–' + limits.requests + '.');
-  if (doctor) return diagnose({ provider, model: modelId, localKey });
-  if (!v.resume) requireEgo();
-  const apiKey = await readKey(provider, { localKey });
-  const config = { apiKey, model: modelId };
-  const model = gpt
-    ? openai({ ...config, api: v.api, baseURL: v['base-url'] })
-    : deepseek({ ...config, files: !v['inline-images'] });
+  let model;
+  if (provider === 'codex') {
+    model = codex(optionsForModel);
+    if (!v.resume) requireEgo();
+    if (doctor) {
+      await model.check();
+      console.log(
+        `OK    Found ego-browser. Codex confirmed ${model.route} with effort ${model.effort}, ${model.timeoutMs} ms timeout.`,
+      );
+      return;
+    }
+  } else {
+    if (doctor) return diagnose({ provider, ...optionsForModel, localKey });
+    if (!v.resume) requireEgo();
+    const config = { apiKey: await readKey(provider, { localKey }), ...optionsForModel };
+    model = gpt
+      ? openai({ ...config, api: v.api, baseURL: v['base-url'] })
+      : deepseek({ ...config, files: !v['inline-images'] });
+  }
   const cancel = new AbortController();
   const stop = () => cancel.abort();
   process.once('SIGINT', stop);
@@ -104,6 +125,7 @@ async function main() {
     console.error(
       'Sending your task, action history and screenshots to ' +
         model.route +
+        ` (reasoning ${model.effort}, ${model.timeoutMs} ms timeout)` +
         '. Local recovery data is plaintext.',
     );
     if (v.replay) console.error('Replay keeps screenshots and complete replies, including typed text.');

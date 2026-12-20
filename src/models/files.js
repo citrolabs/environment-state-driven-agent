@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { retryableHttp } from './settings.js';
+
 const endpoint = 'https://api.deepseek.com/files';
 const concurrency = 3;
 
@@ -8,13 +10,13 @@ function uploadError(http) {
   return Object.assign(Error(message), {
     kind: 'upload',
     http,
-    retry: !http || http === 408 || http === 429 || http >= 500,
+    retry: !http || retryableHttp(http),
   });
 }
 
 // One store per invocation. Only marked model images enter it. Neither the
 // digest nor the server's file handle is written to the session or replay.
-export function fileStore(key, request) {
+export function fileStore(key, request, timeoutMs) {
   const headers = { authorization: 'Bearer ' + key };
   const cache = new Map(),
     owned = new Set(),
@@ -61,7 +63,7 @@ export function fileStore(key, request) {
       entry.promise = schedule(async () => {
         try {
           const started = performance.now();
-          const id = await upload(bytes, AbortSignal.any([active, AbortSignal.timeout(30000)]));
+          const id = await upload(bytes, AbortSignal.any([active, AbortSignal.timeout(timeoutMs)]));
           entry.ms = Math.round(performance.now() - started);
           entry.ready = true;
           return id;

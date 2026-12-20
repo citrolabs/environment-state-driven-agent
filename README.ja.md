@@ -97,6 +97,8 @@ npm ci --ignore-scripts
 
 コアとブラウザーアダプターの動作環境や Windows の設定については、[対応環境](docs/platforms.md)をご覧ください。
 
+ChatGPT アカウントで Codex にログイン済みの場合、API キーの設定は不要です。`doctor` とタスク実行の両方に `--provider codex` を追加してください。 [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+
 [config.example.json](config.example.json) を自分だけが読めるようにコピーします。すでに `config.local.json` がある場合は、そのファイルを直接編集してください。
 
 ```sh
@@ -110,19 +112,28 @@ npm ci --ignore-scripts
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - **DeepSeek** を使う場合は `defaultProvider` を `"deepseek"` のままにして、`deepseek.apiKey` を入力します。既定のモデルは `deepseek-flash` です。
-- **OpenAI** を使う場合は `defaultProvider` を `"openai"` に変更して、`openai.apiKey` を入力します。既定のモデルは `gpt-6.1-terra` です。
+- **OpenAI** を使う場合は `defaultProvider` を `"openai"` に変更して、`openai.apiKey` を入力します。既定のモデルは `gpt-6.3-astra` です。
 
-ファイルを保存します。どちらのアダプターも、推論モードをオフにしてリクエストします。Git はローカル設定ファイルを追跡しませんが、キーは平文で保存されます。サンプルファイルには認証情報を記入しないでください。
+ファイルを保存します。Git はローカル設定ファイルを追跡しませんが、キーは平文で保存されます。サンプルファイルには認証情報を記入しないでください。
 
 ### 3. 最初のブラウザータスクを実行
 
@@ -194,14 +205,15 @@ Skipped · type (step 2) || press Enter
 
 ## 詳細設定
 
-| プロバイダー | 既定のモデル                                                                   | 環境変数           | 推論モードの設定                                                                                                                                         |
-| ------------ | ------------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek     | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                |
-| OpenAI       | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`   | [Responses では `reasoning.effort = "none"`、Chat Completions では `reasoning_effort = "none"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| プロバイダー                                          | 既定のモデル                                                                   | 環境変数           | 推論モードの設定                                                                                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                              |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses では `reasoning.effort = "low"`、Chat Completions では `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | ChatGPT ログイン   | `low`                                                                                                                                                  |
 
 - CLI は ESDA のインストール先から `config.local.json` を読み込みます。別のファイルを指定するには `--config PATH` を使います。
 - 選んだプロバイダーの環境変数は、ローカルのキーより優先されます。どちらも未設定の場合はターミナルでキーの入力を求められます。入力内容は表示されません。
-- モデルは各プロバイダーの `model` で変更できます。今回だけ切り替えるには `--model ID` を使います。画像入力と上記の設定に対応するモデルを選んでください。エンドポイントがこの設定を拒否しても、ESDA は推論モードを有効にして再試行することはありません。
+- プロバイダーごとに `model`、`effort`、`timeoutMs` を設定できます。実行時の指定には `--model`、`--effort`、`--timeout-ms` を使います。`auto` では Astra は `low`、Terra は `none` です。既定では 60 秒でタイムアウトし、新しい画面で最大 2 回再試行します。
 - OpenAI の既定は Responses です。Chat Completions には `--api chat` を使います。`--provider openai --api chat --base-url https://your-host.example/v1` で指定した接続先には、API キー、タスク、スクリーンショットが送信されます。信頼できる接続先だけを指定してください。
 
 ## 一時停止、再開、実行履歴の確認

@@ -97,7 +97,9 @@ For the browser example, install [ego lite](https://github.com/citrolabs/ego-lit
 
 See [platform support and Windows setup](docs/platforms.md) for the distinction between the core and the browser adapter.
 
-Create a private copy of [config.example.json](config.example.json). If you already have `config.local.json`, edit it directly.
+**Use your ChatGPT plan through Codex (experimental).** With [ChatGPT sign-in](https://learn.chatgpt.com/docs/auth) active in Codex, you can skip API key setup. Add `--provider codex` to both commands in step 3, starting with `npm start -- doctor --provider codex`. This route defaults to GPT-6.3 Astra with `low` reasoning effort and requires a compatible [Codex app server](https://learn.chatgpt.com/docs/app-server). To resume a Terra session, add `--model gpt-6.1-terra`. [Setup details](docs/platforms.md#codex-with-chatgpt-sign-in).
+
+**Use an API key.** Create a private copy of [config.example.json](config.example.json). If you already have `config.local.json`, edit it directly.
 
 ```sh
 (umask 077 && cp -n config.example.json config.local.json)
@@ -110,23 +112,32 @@ Open **`config.local.json`** in a text editor. Choose one provider and paste its
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - **DeepSeek** — Keep `defaultProvider` set to `"deepseek"` and fill in `deepseek.apiKey`. The model is `deepseek-flash`.
-- **OpenAI** — Change `defaultProvider` to `"openai"` and fill in `openai.apiKey`. The model is `gpt-6.1-terra`.
+- **OpenAI** — Change `defaultProvider` to `"openai"` and fill in `openai.apiKey`. The model is `gpt-6.3-astra`.
 
-Save the file. Both adapters request reasoning off. Git ignores this local file, which stores keys in plaintext. Keep the example file empty of credentials.
+Save the file. Git ignores this local file, which stores keys in plaintext. Keep the example file empty of credentials.
 
 ### 3. Run your first browser task
 
-Run `doctor` to check Node.js, browser dependencies, the `ego-browser` executable and the format of any configured key for your selected provider. This command runs locally without opening a browser or calling a model. If you skipped key setup, the CLI will prompt for a key when you start a task.
+Run `doctor` to check Node.js, browser dependencies, the `ego-browser` executable and the format of any configured key for your selected provider. This command runs without opening a browser or calling a model. For API providers, the CLI prompts for a missing key when you start a task.
 
 ```sh
 npm start -- doctor
@@ -194,14 +205,15 @@ The built-in `--replay` option saves selected screenshots, replies, execution ch
 
 ## Advanced configuration
 
-| Provider | Default model                                                                  | Environment variable | Reasoning setting                                                                                                                                      |
-| -------- | ------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| DeepSeek | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`   | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                              |
-| OpenAI   | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`     | [`reasoning.effort = "none"` for Responses, `reasoning_effort = "none"` for Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| Provider                                              | Default model                                                                  | Environment variable | Reasoning setting                                                                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`   | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                            |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`     | [`reasoning.effort = "low"` for Responses, `reasoning_effort = "low"` for Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | ChatGPT login        | `low`                                                                                                                                                |
 
 - The CLI reads `config.local.json` from the ESDA installation directory. Use `--config PATH` to select another file.
 - The selected provider’s environment variable takes priority over its local key. If neither is set, the CLI prompts for a key without echoing it.
-- To change models, edit the provider’s `model` or pass `--model ID` for one run. Choose a vision model that accepts the setting above. If the endpoint rejects it, ESDA will not retry with reasoning enabled.
+- Change `model`, `effort` and `timeoutMs` per provider or use `--model`, `--effort` and `--timeout-ms`. With `auto`, Astra uses `low` and Terra uses `none`. An attempt times out after 60 seconds by default. ESDA can retry twice with a fresh observation.
 - OpenAI uses Responses by default. Use `--api chat` for Chat Completions. A custom endpoint specified with `--provider openai --api chat --base-url https://your-host.example/v1` receives the API key, task and screenshots. Only use endpoints you trust.
 
 ## Pause, resume and inspect

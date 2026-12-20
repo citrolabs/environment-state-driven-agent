@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- OpenAI and the new Codex subscription adapter default to GPT-6.3 Astra with low reasoning. All three providers support per-model effort and request timeouts. The default timeout is 60 seconds with up to two retries.
+
 - The CLI prints cumulative session time, confirmed inputs, token usage and available cost estimates even when a run ends with a takeover, cancellation or error.
 - Model screenshots and their replay copies include four cyan coordinate references alongside the pink cursor. Native captures used for visual checks stay unmarked.
 - At the start of a tab's history, `back` can return to its verified source tab. An unavailable destination gives the model a new decision without sending input. Replay flags interrupted and unconfirmed actions.

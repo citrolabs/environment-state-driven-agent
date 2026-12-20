@@ -37,9 +37,9 @@ export async function loadBrowser(doctor) {
   }
 }
 
-export function diagnose({ provider, model, localKey }) {
+export function diagnose({ provider, model, effort, timeoutMs, localKey }) {
   const { key, source, valid } = inspectKey(provider, localKey);
-  const label = provider + ' (' + (model ?? 'default model') + ')';
+  const label = `${provider} (${model}, reasoning ${effort}, ${timeoutMs} ms timeout)`;
   if (!key) console.log('INFO  ' + label + ' will use a hidden prompt in an interactive terminal.');
   else if (valid) console.log('OK    ' + label + ' uses ' + source + ' (format only).');
   else {

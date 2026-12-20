@@ -97,6 +97,8 @@ Para probar el ejemplo del navegador, instala [ego lite](https://github.com/citr
 
 Consulta los [requisitos de cada plataforma y la configuración de Windows](docs/platforms.md) para el núcleo y el adaptador del navegador.
 
+Si ya iniciaste sesión en Codex con ChatGPT, puedes omitir las claves. Usa `--provider codex` al ejecutar `doctor` y al iniciar la tarea. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+
 Crea una copia privada de [config.example.json](config.example.json). Si ya tienes un archivo `config.local.json`, edítalo directamente.
 
 ```sh
@@ -110,19 +112,28 @@ Abre **`config.local.json`** en un editor de texto. Elige un proveedor y pega su
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - Para **DeepSeek**, deja `defaultProvider` en `"deepseek"` y rellena `deepseek.apiKey`. El modelo predeterminado es `deepseek-flash`.
-- Para **OpenAI**, cambia `defaultProvider` a `"openai"` y rellena `openai.apiKey`. El modelo predeterminado es `gpt-6.1-terra`.
+- Para **OpenAI**, cambia `defaultProvider` a `"openai"` y rellena `openai.apiKey`. El modelo predeterminado es `gpt-6.3-astra`.
 
-Guarda el archivo. Ambos adaptadores solicitan que se desactive el modo de razonamiento. Git ignora este archivo local, que contiene las claves en texto plano. Mantén el archivo de ejemplo libre de credenciales.
+Guarda el archivo. Git ignora este archivo local, que contiene las claves en texto plano. Mantén el archivo de ejemplo libre de credenciales.
 
 ### 3. Ejecuta tu primera tarea en el navegador
 
@@ -194,14 +205,15 @@ La opción integrada `--replay` guarda una selección de capturas, respuestas, c
 
 ## Configuración avanzada
 
-| Proveedor | Modelo predeterminado                                                          | Variable de entorno | Ajuste de razonamiento                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek  | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`  | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                             |
-| OpenAI    | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`    | [`reasoning.effort = "none"` en Responses y `reasoning_effort = "none"` en Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| Proveedor                                             | Modelo predeterminado                                                          | Variable de entorno | Ajuste de razonamiento                                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`  | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                           |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`    | [`reasoning.effort = "low"` en Responses y `reasoning_effort = "low"` en Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | Cuenta de ChatGPT   | `low`                                                                                                                                               |
 
 - La interfaz de línea de comandos (CLI) lee `config.local.json` del directorio de instalación de ESDA. Usa `--config PATH` para elegir otro archivo.
 - La variable de entorno del proveedor elegido tiene prioridad sobre la clave local. Si no has definido ninguna de las dos, la CLI te pedirá la clave sin mostrarla mientras la escribes.
-- Para cambiar de modelo, edita el campo `model` del proveedor o usa `--model ID` para una sola ejecución. Elige un modelo de visión que admita la configuración indicada en la tabla. Si el servicio la rechaza, ESDA no volverá a intentarlo con el razonamiento activado.
+- Configura `model`, `effort` y `timeoutMs` por proveedor o usa `--model`, `--effort` y `--timeout-ms`. Con `auto`, Astra usa `low` y Terra usa `none`. Cada intento tiene un límite de 60 segundos por defecto. ESDA puede reintentar dos veces con una captura nueva.
 - OpenAI usa Responses de forma predeterminada. Para usar Chat Completions, añade `--api chat`. Si indicas un servidor con `--provider openai --api chat --base-url https://your-host.example/v1`, recibirá la clave de API, la tarea y las capturas. Usa solo servidores de confianza.
 
 ## Pausar, reanudar y revisar la ejecución

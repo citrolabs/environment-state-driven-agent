@@ -97,7 +97,9 @@ npm ci --ignore-scripts
 
 核心循环和浏览器适配器各自的运行要求及 Windows 配置方法见[平台说明](docs/platforms.md)。
 
-复制[示例配置](config.example.json)，创建仅在本机使用的文件。如果已有 `config.local.json`，直接编辑即可。
+**通过 Codex 使用 ChatGPT 订阅（实验性）。** 如果你已在 Codex 中[使用 ChatGPT 登录](https://learn.chatgpt.com/docs/auth)，可以跳过密钥设置。在第 3 步的检查和任务命令中都加上 `--provider codex`，先运行 `npm start -- doctor --provider codex`。这条通道默认使用 GPT-6.3 Astra，推理档位为 `low`。恢复之前的 Terra 会话时，请加上 `--model gpt-6.1-terra`。[查看配置说明](docs/platforms.md#codex-with-chatgpt-sign-in)。
+
+**使用 API 密钥。** 复制[示例配置](config.example.json)，创建仅在本机使用的文件。如果已有 `config.local.json`，直接编辑即可。
 
 ```sh
 (umask 077 && cp -n config.example.json config.local.json)
@@ -110,19 +112,28 @@ npm ci --ignore-scripts
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - **使用 DeepSeek**，保留 `"defaultProvider": "deepseek"`，填写 `deepseek` 下的 `apiKey`。默认模型是 `deepseek-flash`。
-- **使用 OpenAI**，改为 `"defaultProvider": "openai"`，填写 `openai` 下的 `apiKey`。默认模型是 `gpt-6.1-terra`。
+- **使用 OpenAI**，改为 `"defaultProvider": "openai"`，填写 `openai` 下的 `apiKey`。默认模型是 `gpt-6.3-astra`。
 
-保存文件即可。两个适配器都会显式请求关闭思考模式。Git 会忽略本地配置，但密钥以明文保存，请妥善保管，别填进示例文件。
+保存文件即可。Git 会忽略本地配置，但密钥以明文保存，请妥善保管，别填进示例文件。
 
 ### 3. 启动第一个浏览器任务
 
@@ -194,14 +205,15 @@ Skipped · type (step 2) || press Enter
 
 ## 进阶配置
 
-| 服务商   | 默认模型                                                                       | 环境变量           | 关闭思考的请求参数                                                                                                                                       |
-| -------- | ------------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                |
-| OpenAI   | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`   | [Responses 使用 `reasoning.effort = "none"`，Chat Completions 使用 `reasoning_effort = "none"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| 服务商                                                | 默认模型                                                                       | 环境变量           | 关闭思考的请求参数                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                              |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses 使用 `reasoning.effort = "low"`，Chat Completions 使用 `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | ChatGPT 登录       | `low`                                                                                                                                                  |
 
 - CLI 从 ESDA 安装目录读取 `config.local.json`，也可以用 `--config PATH` 指定其他配置文件。
 - 密钥优先读取所选服务商的环境变量，其次读取本地文件。两处都没填时，终端会提示隐藏输入。
-- 修改服务商下的 `model` 可以更换模型。临时切换可用 `--model ID`。请选择支持图片输入和上表参数的模型。若接口拒绝关闭思考，ESDA 不会改为开启思考后重试。
+- 可按服务商配置 `model`、`effort`、`timeoutMs`，或通过 `--model`、`--effort`、`--timeout-ms` 临时指定。`auto` 会为 Astra 选择 `low`，为 Terra 选择 `none`。单次请求默认限时 60 秒，超时后最多重试两次，每次都会重新获取画面。
 - OpenAI 默认使用 Responses。加上 `--api chat` 可切换到 Chat Completions。使用 `--provider openai --api chat --base-url https://your-host.example/v1` 时，请确认服务可信。它会收到密钥、任务和截图。
 
 ## 暂停、恢复与回放

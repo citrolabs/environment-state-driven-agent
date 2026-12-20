@@ -1,4 +1,11 @@
-import { runBrowser, openai, deepseek, browserEnvironment, EgoDriver } from 'environment-state-driven-agent';
+import {
+  codex,
+  runBrowser,
+  openai,
+  deepseek,
+  browserEnvironment,
+  EgoDriver,
+} from 'environment-state-driven-agent';
 import { runAgent, type Environment } from 'environment-state-driven-agent/core';
 
 const gpt = openai({ apiKey: 'example', api: 'responses' });
@@ -27,3 +34,9 @@ void runAgent({ goal: 'Read the value', environment: counter, model: async ({ te
 void runBrowser({ model: gpt });
 // @ts-expect-error Chrome is deliberately not implemented.
 void runBrowser({ goal: 'Read the title', model: gpt, browser: 'chrome' });
+
+const subscription = codex({ model: 'gpt-6.3-astra', effort: 'low', timeoutMs: 60000 });
+void subscription.check();
+void runBrowser({ goal: 'Read the heading', model: subscription });
+// @ts-expect-error A ChatGPT login does not accept an API key.
+codex({ apiKey: 'wrong' });

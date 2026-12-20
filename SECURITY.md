@@ -8,7 +8,8 @@ An agent can use the permissions of a signed-in browser. Start with a separate p
 - ESDA validates the action grammar, coordinates and task ownership. The [visual checks](docs/actions.md#visual-checks) tolerate changes below 20%. They can miss a replaced button, a changed price, invisible overlays or focus shifts. The model bases its answer on the updates it receives and may miss changes between screenshots.
 - The browser adapter reads viewport metrics, navigation identity and screenshots. Monitoring samples stay local. The model receives selected screenshots and execution feedback. The adapter keeps DOM text, cookies, network bodies and accessibility trees out of the model input.
 - The worker receives only the browser job and an allowlist of runtime environment variables. Treat any replacement model, endpoint or driver as trusted code. A custom endpoint receives the key and full context.
-- The CLI checks the selected provider’s environment variable, then its local `apiKey`, then a hidden terminal prompt. A local format check catches accidental pastes. It cannot check whether a key was revoked.
+- For API providers the CLI checks the selected provider’s environment variable, then its local `apiKey`, then a hidden terminal prompt. A local format check catches accidental pastes. It cannot check whether a key was revoked.
+- The optional [Codex provider](docs/platforms.md#codex-with-chatgpt-sign-in) runs a local Codex executable. Trust that installation and its configuration before use. Codex handles ChatGPT authentication and receives the task, history and selected screenshots. ESDA requests an ephemeral thread with no tools for each decision. Codex and your workspace may have their own data retention policies.
 
 ## Local and remote data
 

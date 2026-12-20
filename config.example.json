@@ -2,10 +2,19 @@
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }

@@ -97,6 +97,8 @@ Pour essayer l’exemple dans le navigateur, installez [ego lite](https://github
 
 Consultez les [prérequis par plateforme et la configuration sous Windows](docs/platforms.md) pour le cœur du projet et l’adaptateur du navigateur.
 
+Si vous utilisez votre compte ChatGPT dans Codex, vous pouvez ignorer la configuration des clés. Ajoutez `--provider codex` à la commande `doctor` et à celle qui lance la tâche. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+
 Créez une copie privée de [config.example.json](config.example.json). Si vous disposez déjà d’un fichier `config.local.json`, modifiez-le directement.
 
 ```sh
@@ -110,19 +112,28 @@ Ouvrez **`config.local.json`** dans un éditeur de texte. Choisissez un fourniss
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - Pour **DeepSeek**, conservez la valeur `"deepseek"` de `defaultProvider` et renseignez `deepseek.apiKey`. Le modèle par défaut est `deepseek-flash`.
-- Pour **OpenAI**, attribuez la valeur `"openai"` à `defaultProvider` et renseignez `openai.apiKey`. Le modèle par défaut est `gpt-6.1-terra`.
+- Pour **OpenAI**, attribuez la valeur `"openai"` à `defaultProvider` et renseignez `openai.apiKey`. Le modèle par défaut est `gpt-6.3-astra`.
 
-Enregistrez le fichier. Les deux adaptateurs demandent la désactivation du mode de raisonnement. Git ignore le fichier local, qui contient les clés en clair. Ne placez aucun identifiant dans le fichier d’exemple.
+Enregistrez le fichier. Git ignore le fichier local, qui contient les clés en clair. Ne placez aucun identifiant dans le fichier d’exemple.
 
 ### 3. Lancer une première tâche dans le navigateur
 
@@ -194,14 +205,15 @@ L’option intégrée `--replay` enregistre une sélection de captures, les rép
 
 ## Configuration avancée
 
-| Fournisseur | Modèle par défaut                                                              | Variable d’environnement | Paramètre de raisonnement                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek    | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`       | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                  |
-| OpenAI      | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`         | [`reasoning.effort = "none"` pour Responses et `reasoning_effort = "none"` pour Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| Fournisseur                                           | Modèle par défaut                                                              | Variable d’environnement | Paramètre de raisonnement                                                                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`       | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`         | [`reasoning.effort = "low"` pour Responses et `reasoning_effort = "low"` pour Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | Compte ChatGPT           | `low`                                                                                                                                                    |
 
 - L’interface en ligne de commande (CLI) lit `config.local.json` dans le répertoire d’installation d’ESDA. Utilisez `--config PATH` pour choisir un autre fichier.
 - La variable d’environnement du fournisseur choisi est prioritaire sur la clé locale. Si aucune des deux n’est renseignée, la CLI vous demande la clé et masque votre saisie.
-- Pour changer de modèle, modifiez le champ `model` du fournisseur ou passez `--model ID` pour une seule exécution. Choisissez un modèle de vision compatible avec le réglage indiqué dans le tableau. Si le service refuse ce réglage, ESDA ne relance pas la requête en activant le raisonnement.
+- Réglez `model`, `effort` et `timeoutMs` par fournisseur ou utilisez `--model`, `--effort` et `--timeout-ms`. Avec `auto`, Astra utilise `low` et Terra utilise `none`. Chaque tentative est limitée à 60 secondes par défaut. ESDA peut réessayer deux fois avec une nouvelle capture.
 - Pour OpenAI, ESDA utilise Responses par défaut. Passez `--api chat` pour utiliser Chat Completions. Un serveur personnalisé indiqué avec `--provider openai --api chat --base-url https://your-host.example/v1` reçoit la clé API, la tâche et les captures. Utilisez uniquement des serveurs de confiance.
 
 ## Suspendre, reprendre et examiner une tâche

@@ -42,19 +42,31 @@ export interface ModelInput {
   signal: AbortSignal;
   network: Record<string, number>;
 }
+export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export interface Model {
+  readonly effort?: Effort;
+  readonly timeoutMs?: number;
   (input: ModelInput): Promise<Proposal>;
   route?: string;
   prefetch?(frame: ModelFrame, signal: AbortSignal): Promise<unknown>;
   close?(): Promise<unknown>;
 }
-interface ModelOptions {
-  apiKey: string;
+interface ModelSettings {
   model?: string;
+  effort?: 'auto' | Effort;
+  timeoutMs?: number;
+}
+interface ModelOptions extends ModelSettings {
+  apiKey: string;
   fetch?: typeof fetch;
 }
+export function codex(
+  options?: ModelSettings & { model?: 'gpt-6.3-astra' | 'gpt-6.1-terra' },
+): Model & { check(): Promise<void> };
 export function openai(options: ModelOptions & { api?: 'responses' | 'chat'; baseURL?: string }): Model;
-export function deepseek(options: ModelOptions & { files?: boolean }): Model;
+export function deepseek(
+  options: ModelOptions & { files?: boolean; effort?: 'auto' | 'none' | 'low' | 'high' | 'max' },
+): Model;
 export class InvalidPlan extends Error {}
 export const limits: Readonly<{ requests: number; inputs: number; durationMs: number }>;
 interface Context {

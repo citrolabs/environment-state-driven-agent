@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { settings } from '../models/settings.js';
 
 // Anchor automatic discovery to this installation. An unrelated working
 // directory must not silently select a different provider or credentials.
 const local = new URL('../../config.local.json', import.meta.url);
-const providers = ['deepseek', 'openai'];
+const providers = ['deepseek', 'openai', 'codex'];
 
 function load(path) {
   let text;
@@ -32,24 +33,28 @@ function checkFields(section, allowed) {
 }
 
 // Select the provider first. A CLI override must switch the model and key together.
-export function resolveConfig({ config, provider, model }) {
-  const settings = load(config);
-  checkFields(settings, ['defaultProvider', ...providers]);
+export function resolveConfig({ config, provider, model, effort, timeoutMs }) {
+  const file = load(config);
+  checkFields(file, ['defaultProvider', ...providers]);
   for (const name of providers) {
-    const entry = settings[name];
+    const entry = file[name];
     if (entry === undefined) continue;
-    checkFields(entry, ['model', 'apiKey']);
+    checkFields(entry, ['model', 'effort', 'timeoutMs', ...(name === 'codex' ? [] : ['apiKey'])]);
     if (entry.apiKey !== undefined && typeof entry.apiKey !== 'string')
       throw Error(name + '.apiKey must be a string.');
     if (entry.model !== undefined && (typeof entry.model !== 'string' || !entry.model.trim()))
       throw Error(name + '.model must be a nonempty string.');
+    settings(name, { ...entry, model: entry.model?.trim() });
   }
-  const { defaultProvider = 'deepseek' } = settings;
+  const { defaultProvider = 'deepseek' } = file;
   const selected = provider ?? defaultProvider;
-  if (!providers.includes(selected)) throw Error('Choose provider openai or deepseek.');
-  const entry = settings[selected];
+  if (!providers.includes(selected)) throw Error('Choose provider deepseek, openai or codex.');
+  const entry = file[selected];
   const id = (model ?? entry?.model)?.trim();
-  // A model ID is visible in the route, progress output and recovery metadata.
-  if (id !== undefined && (!id || /\s|^sk-/i.test(id))) throw Error('Invalid model ID.');
-  return { provider: selected, model: id, localKey: entry?.apiKey };
+  const options = settings(selected, {
+    model: id,
+    effort: effort ?? entry?.effort,
+    timeoutMs: timeoutMs ?? entry?.timeoutMs,
+  });
+  return { provider: selected, ...options, localKey: entry?.apiKey };
 }

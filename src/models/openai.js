@@ -1,3 +1,4 @@
+import { settings } from './settings.js';
 import { client, chatReply } from './client.js';
 
 // Raw Responses JSON can include reasoning items before the assistant message.
@@ -19,11 +20,13 @@ function responseReply(data) {
 
 export function openai({
   apiKey,
-  model = 'gpt-6.1-terra',
   api = 'responses',
   baseURL = 'https://api.openai.com/v1',
   fetch,
+  ...options
 } = {}) {
+  const config = settings('openai', options);
+  const { model, effort } = config;
   if (!['chat', 'responses'].includes(api)) throw Error('Select responses or chat.');
   const base = new URL(baseURL);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
@@ -38,6 +41,7 @@ export function openai({
   const responses = api === 'responses';
   const url = base.href.replace(/\/+$/, '') + (responses ? '/responses' : '/chat/completions');
   return client({
+    settings: config,
     apiKey,
     fetch,
     url,
@@ -47,10 +51,9 @@ export function openai({
       model,
       store: false,
       stream: false,
-      // Both endpoints must opt out explicitly, including when a model is overridden.
       ...(responses
-        ? { reasoning: { effort: 'none' }, max_output_tokens: 4096 }
-        : { reasoning_effort: 'none', max_completion_tokens: 4096 }),
+        ? { reasoning: { effort }, max_output_tokens: 4096 }
+        : { reasoning_effort: effort, max_completion_tokens: 4096 }),
     },
   });
 }

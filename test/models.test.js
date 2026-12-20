@@ -43,8 +43,8 @@ test('Responses sends images, keeps history and reads nested output and usage', 
   assert.equal(url, 'https://api.openai.com/v1/responses');
   assert.equal(body.store, false);
   assert.equal(body.instructions, observation.instructions);
-  assert.equal(body.model, 'gpt-6.1-terra');
-  assert.deepEqual(body.reasoning, { effort: 'none' });
+  assert.equal(body.model, 'gpt-6.3-astra');
+  assert.deepEqual(body.reasoning, { effort: 'low' });
   assert.equal(body.reasoning_effort, undefined);
   assert.deepEqual(
     body.input.map((m) => m.role),
@@ -74,8 +74,8 @@ test('Chat Completions uses distinct OpenAI and DeepSeek request schemas', async
     assert.ok(body.messages.at(-1).content.at(-1).image_url.url.endsWith('Y3VycmVudA=='));
     if (provider === 'openai') {
       assert.equal(url, 'https://api.openai.com/v1/chat/completions');
-      assert.equal(body.model, 'gpt-6.1-terra');
-      assert.equal(body.reasoning_effort, 'none');
+      assert.equal(body.model, 'gpt-6.3-astra');
+      assert.equal(body.reasoning_effort, 'low');
       assert.equal(body.reasoning, undefined);
       assert.equal(body.max_completion_tokens, 4096);
       assert.equal(body.thinking, undefined);
@@ -127,6 +127,67 @@ test('file uploads share in-flight requests, keep order and delete only owned fi
   assert.deepEqual(sent[0].messages.at(-1).content.at(-1), { type: 'file', file_id: 'file-api-current' });
   assert.deepEqual(await model.close(), { count: 2, failed: 0 });
   assert.deepEqual(deleted.sort(), ['file-api-current', 'file-api-old']);
+});
+
+test('model defaults, overrides and invalid combinations apply before sending a request', async () => {
+  for (const api of ['responses', 'chat']) {
+    for (const [model, effort, expected] of [
+      ['gpt-6.1-terra', undefined, 'none'],
+      ['gpt-6.3-astra', 'medium', 'medium'],
+    ]) {
+      const calls = [];
+      const adapter = openai({
+        apiKey: 'fake',
+        api,
+        model,
+        effort,
+        fetch: capture(api === 'chat' ? chat : good, calls),
+      });
+      await adapter(observation);
+      const { body } = calls[0];
+      assert.equal(api === 'chat' ? body.reasoning_effort : body.reasoning.effort, expected);
+    }
+  }
+  assert.throws(() => openai({ apiKey: 'fake', model: 'gpt-6.3-astra', effort: 'none' }), /effort/);
+  assert.throws(() => deepseek({ apiKey: 'fake', timeoutMs: 0 }), /timeoutMs/);
+  const calls = [];
+  const response = {
+    choices: [{ finish_reason: 'stop', message: { content: 'done ok', reasoning_content: 'private' } }],
+  };
+  const reply = await deepseek({
+    apiKey: 'fake',
+    files: false,
+    effort: 'low',
+    fetch: capture(response, calls),
+  })(observation);
+  assert.deepEqual(calls[0].body.thinking, { type: 'enabled' });
+  assert.equal(calls[0].body.reasoning_effort, 'low');
+  assert.equal(reply.text, 'done ok');
+  assert.doesNotMatch(JSON.stringify(reply), /private/);
+});
+
+test('one deadline includes uploads and marks only timeouts as retryable', async () => {
+  const fetch = async (_, { signal }) =>
+    new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(Error('missing cancellation')), 500);
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+  for (const build of [openai, deepseek]) {
+    const adapter = build({ apiKey: 'fake', fetch, timeoutMs: 15 });
+    await assert.rejects(adapter(observation), (e) => e.kind === 'timeout' && e.retry);
+    const ac = new AbortController();
+    const request = adapter({ ...observation, signal: ac.signal });
+    ac.abort();
+    await assert.rejects(request, (e) => e.name === 'AbortError' && !e.retry);
+    await adapter.close?.();
+  }
 });
 
 test('a model override keeps reasoning off and never retries a rejection with provider defaults', async () => {
@@ -199,8 +260,8 @@ test('a real HTTP exchange against a loopback endpoint preserves the OpenAI requ
     assert.equal(network.http, 200);
     assert.ok(network.totalMs >= network.headersMs);
   }
-  assert.deepEqual(received[0].body.reasoning, { effort: 'none' });
-  assert.equal(received[1].body.reasoning_effort, 'none');
+  assert.deepEqual(received[0].body.reasoning, { effort: 'low' });
+  assert.equal(received[1].body.reasoning_effort, 'low');
   assert.deepEqual(
     received.map((r) => r.path),
     ['/v1/responses', '/v1/chat/completions'],
@@ -398,4 +459,47 @@ test('the latest user message carries a safe command example without changing th
       /Step 1\..*open url[\s\S]*```text\nopen https:\/\/example.com\/\n```\nReturn exactly one action\./,
     );
   }
+});
+
+test('the core retries a deadline with a fresh observation and no duplicate input', async () => {
+  let frames = 0,
+    calls = 0,
+    inputs = 0;
+  const model = openai({
+    apiKey: 'fake',
+    timeoutMs: 50,
+    fetch: async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.input[0].content[0].text, 'Task: Retry\nFrame ' + ++calls);
+      if (calls === 1)
+        await new Promise((_, reject) => {
+          const timer = setTimeout(() => reject(Error('timeout not applied')), 500);
+          init.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(init.signal.reason);
+            },
+            { once: true },
+          );
+        });
+      return Response.json(good);
+    },
+  });
+  const result = await runAgent({
+    goal: 'Retry',
+    model,
+    rounds: 2,
+    environment: {
+      observe: async () => ({ text: 'Frame ' + ++frames }),
+      parse: (text) => [text],
+      execute: async () => {
+        inputs++;
+        return { status: 'done', steps: ['click'] };
+      },
+    },
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(calls, 2);
+  assert.equal(inputs, 1);
 });

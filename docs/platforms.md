@@ -32,6 +32,19 @@ if (-not (Test-Path -LiteralPath .\config.local.json)) {
 
 Edit `config.local.json` as described in the [quick start](../README.md#quick-start). On Windows, check that only your account and trusted administrators can read the file.
 
+## Codex with ChatGPT sign-in
+
+The experimental `codex` CLI provider uses your [ChatGPT login](https://learn.chatgpt.com/docs/auth) and Codex plan limits. On macOS ESDA prefers the Codex executable bundled with the ChatGPT desktop app when available. Otherwise it looks for `codex` on `PATH`. Use a trusted installation with support for isolated ephemeral threads and history injection in the [app server](https://learn.chatgpt.com/docs/app-server).
+
+```sh
+npm start -- doctor --provider codex
+npm start -- --provider codex --rounds 20 --url https://example.com "Return only the main heading as written."
+```
+
+The check starts the local app server and verifies the login and thread settings without submitting a turn. Each live decision starts a fresh process and sends the task, accepted history and selected images to Codex. This adds startup time. ESDA checks that Codex confirms the selected model and reasoning effort before sending task data. The default is GPT-6.3 Astra with effort `low`. For GPT-6.1 Terra sessions, add `--model gpt-6.1-terra` when starting or resuming a task. Terra defaults to effort `none`, which requires confirmation of zero reasoning tokens. ESDA never falls back to an API key. The summary reports token usage without a per-request cost estimate.
+
+To make this route your default, set `"defaultProvider": "codex"` in `config.local.json`. Leave the API key fields for the other providers.
+
 ## Check before a live run
 
 ```sh

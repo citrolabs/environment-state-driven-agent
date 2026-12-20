@@ -97,6 +97,8 @@ npm ci --ignore-scripts
 
 핵심 루프와 브라우저 어댑터의 실행 환경 및 Windows 설정은 [플랫폼 안내](docs/platforms.md)를 참고하세요.
 
+ChatGPT 계정으로 Codex에 로그인했다면 API 키 설정을 건너뛸 수 있습니다. `doctor`와 작업 실행 명령에 모두 `--provider codex`를 추가하세요. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+
 [config.example.json](config.example.json)을 본인만 읽을 수 있는 파일로 복사하세요. 이미 `config.local.json`이 있다면 해당 파일을 직접 편집하세요.
 
 ```sh
@@ -110,19 +112,28 @@ npm ci --ignore-scripts
   "defaultProvider": "deepseek",
   "deepseek": {
     "model": "deepseek-flash",
+    "effort": "none",
+    "timeoutMs": 60000,
     "apiKey": ""
   },
   "openai": {
-    "model": "gpt-6.1-terra",
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000,
     "apiKey": ""
+  },
+  "codex": {
+    "model": "gpt-6.3-astra",
+    "effort": "auto",
+    "timeoutMs": 60000
   }
 }
 ```
 
 - **DeepSeek**를 사용하려면 `defaultProvider`를 `"deepseek"`로 유지하고 `deepseek.apiKey`를 입력하세요. 기본 모델은 `deepseek-flash`입니다.
-- **OpenAI**를 사용하려면 `defaultProvider`를 `"openai"`로 바꾸고 `openai.apiKey`를 입력하세요. 기본 모델은 `gpt-6.1-terra`입니다.
+- **OpenAI**를 사용하려면 `defaultProvider`를 `"openai"`로 바꾸고 `openai.apiKey`를 입력하세요. 기본 모델은 `gpt-6.3-astra`입니다.
 
-파일을 저장하세요. 두 어댑터 모두 추론 모드를 끄도록 요청합니다. Git은 이 로컬 파일을 무시하지만 키는 평문으로 저장됩니다. 예제 파일에는 인증 정보를 넣지 마세요.
+파일을 저장하세요. Git은 이 로컬 파일을 무시하지만 키는 평문으로 저장됩니다. 예제 파일에는 인증 정보를 넣지 마세요.
 
 ### 3. 첫 브라우저 작업 실행
 
@@ -194,14 +205,15 @@ Skipped · type (step 2) || press Enter
 
 ## 고급 설정
 
-| 제공사   | 기본 모델                                                                      | 환경 변수          | 추론 모드 설정                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                          |
-| OpenAI   | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`   | [Responses는 `reasoning.effort = "none"`, Chat Completions는 `reasoning_effort = "none"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| 제공사                                                | 기본 모델                                                                      | 환경 변수          | 추론 모드 설정                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                        |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses는 `reasoning.effort = "low"`, Chat Completions는 `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | ChatGPT 로그인     | `low`                                                                                                                                            |
 
 - CLI는 ESDA 설치 폴더의 `config.local.json`을 읽습니다. 다른 파일을 지정하려면 `--config PATH`를 사용하세요.
 - 선택한 제공사의 환경 변수가 로컬 키보다 우선합니다. 둘 다 없으면 터미널에서 키를 요청하며 입력 내용은 표시하지 않습니다.
-- 모델을 바꾸려면 제공사의 `model`을 편집하거나 이번 실행에만 `--model ID`를 지정하세요. 이미지 입력과 위 설정을 지원하는 모델을 선택하세요. 엔드포인트가 해당 설정을 거부하더라도 ESDA는 추론을 켠 상태로 다시 시도하지 않습니다.
+- 제공사별로 `model`, `effort`, `timeoutMs`를 설정하거나 `--model`, `--effort`, `--timeout-ms`를 사용하세요. `auto`에서는 Astra에 `low`, Terra에 `none`을 적용합니다. 기본 제한 시간은 60초이며 시간 초과 시 새 화면으로 최대 두 번 재시도합니다.
 - OpenAI는 기본적으로 Responses를 사용합니다. Chat Completions를 사용하려면 `--api chat`을 지정하세요. `--provider openai --api chat --base-url https://your-host.example/v1`로 지정한 엔드포인트에 API 키, 작업 내용, 스크린샷이 전송됩니다. 신뢰할 수 있는 엔드포인트만 사용하세요.
 
 ## 일시 정지와 재개 및 기록 확인
