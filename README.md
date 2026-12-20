@@ -20,11 +20,11 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-In a typical agent loop, a user instruction, a tool result, or a predefined event triggers a model call. The world keeps changing between those triggers. A change can come and go before the agent gets its next update.
-
-**Every input can be understood as a change in the state of the environment.** Our goal is to move from discrete events to a continuous stream of time slices that the environment sends to the agent. Each slice is the full observable state of the environment at that instant, even when no event fires.
+In a typical tool-calling loop, a user instruction, a tool result, or a predefined event triggers a model call. The agent typically initiates observations by calling a tool. For example, a browser agent can miss a “Saved” message that appears and disappears between two screenshot requests.
 
 In ESDA, the [environment adapter](docs/adapters.md#add-an-environment) tracks state and pushes updates to the agent without waiting for it to ask. A change alone can trigger the next decision.
+
+**Every input can be understood as a change in the state of the environment.** Our goal is to move from discrete events to a continuous stream of time slices that the environment sends to the agent. Each slice is the full observable state of the environment at that instant, even when no event fires.
 
 > **The environment keeps evolving. The agent keeps adapting.**
 

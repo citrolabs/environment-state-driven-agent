@@ -20,11 +20,11 @@
   <a href="docs/adapters.md">Adaptadores</a>
 </p>
 
-En un agente típico, una instrucción del usuario, el resultado de una herramienta o un evento predefinido desencadena una llamada al modelo. Entre una llamada y otra, el mundo sigue cambiando. Un cambio puede producirse y revertirse antes de que el agente reciba la siguiente actualización.
-
-**Toda entrada puede entenderse como un cambio en el estado del entorno.** Queremos pasar de eventos aislados a una secuencia continua de instantáneas que el entorno envía al agente. Cada instantánea representa el estado observable completo del entorno en ese instante, incluso cuando no ocurre ningún evento.
+En un agente que funciona mediante llamadas a herramientas, una instrucción del usuario, el resultado de una herramienta o un evento predefinido suele desencadenar una llamada al modelo. El propio agente decide cuándo observar el entorno. Por ejemplo, un agente de navegador invoca una herramienta para capturar la pantalla. Entre dos capturas, puede aparecer y desaparecer un breve aviso de «Guardado».
 
 El [adaptador de entorno](docs/adapters.md#add-an-environment) de ESDA sigue la evolución del entorno y envía al agente las actualizaciones pertinentes sin esperar a que las solicite. Un cambio por sí solo puede desencadenar la siguiente decisión.
+
+**Toda entrada puede entenderse como un cambio en el estado del entorno.** Queremos pasar de eventos aislados a una secuencia continua de instantáneas que el entorno envía al agente. Cada instantánea representa el estado observable completo del entorno en ese instante, incluso cuando no ocurre ningún evento.
 
 > **El entorno evoluciona. El agente se adapta continuamente.**
 
