@@ -20,7 +20,7 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-In a typical tool-calling loop, a user instruction, a tool result, or a predefined event triggers model inference. The agent usually initiates each observation, for example by calling a tool to take a screenshot.
+In a typical agent architecture, a user instruction, a tool result, or a predefined event triggers model inference. The agent usually initiates each observation, for example by calling a tool to take a screenshot.
 
 In ESDA, the [environment adapter](docs/adapters.md#add-an-environment) tracks state and pushes updates to the agent without waiting for it to ask. A change alone can trigger the next decision.
 

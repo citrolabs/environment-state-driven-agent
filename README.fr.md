@@ -20,7 +20,7 @@
   <a href="docs/adapters.md">Adaptateurs</a>
 </p>
 
-Dans une architecture classique où l’agent fait appel à des outils, une instruction de l’utilisateur, le résultat d’un outil ou un événement prédéfini déclenche généralement l’inférence du modèle. L’agent prend le plus souvent l’initiative d’observer son environnement, par exemple en appelant un outil pour obtenir une capture d’écran.
+Dans une architecture d’agent classique, une instruction de l’utilisateur, le résultat d’un outil ou un événement prédéfini déclenche généralement l’inférence du modèle. L’agent prend le plus souvent l’initiative d’observer son environnement, par exemple en appelant un outil pour obtenir une capture d’écran.
 
 L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) d’ESDA suit en continu l’état de l’environnement et transmet les mises à jour pertinentes à l’agent sans attendre qu’il les demande. Un changement peut à lui seul déclencher la décision suivante.
 
