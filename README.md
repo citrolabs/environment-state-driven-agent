@@ -1,7 +1,7 @@
 <h1 align="center">Environment State Driven Agent</h1>
 
 <p align="center">
-  <strong>A change in the environment can trigger the next decision.</strong>
+  <strong>Let the environment drive the agent.</strong>
 </p>
 
 <p align="center">
@@ -20,13 +20,15 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-**ESDA is a general-purpose framework for agents that receive state updates from their environment.** Browser automation is the first example.
+Most agents make decisions in response to user instructions, tool results, or predefined events. Meanwhile, the world they operate in keeps changing.
 
-A user message or a tool result can trigger a model call. With ESDA, **a change in the environment can trigger a new call while the previous one is still in flight.**
+**Every input can be understood as a change in the state of the environment.** This is the idea behind ESDA.
 
-An [environment adapter](docs/adapters.md#add-an-environment) can listen for events or sample state independently of the model. The agent receives relevant updates automatically, without polling the environment or calling a tool to check for changes.
+A user instruction can change the goal. A tool result updates what the agent knows. And the environment itself can change independently of both.
 
-> **The user sets the goal. The adapter detects a change. ESDA delivers the new state. The agent decides how to act.**
+In ESDA, an [environment adapter](docs/adapters.md#add-an-environment) continuously tracks state by listening for events or sampling the environment. The agent receives relevant updates without having to ask for them. A change alone can trigger a new decision, even while the model is still working on the previous one.
+
+> **The environment keeps evolving. The agent keeps adapting.**
 
 ```text
     [1] [2] [3] …
@@ -36,13 +38,17 @@ An [environment adapter](docs/adapters.md#add-an-environment) can listen for eve
      Environment      ◀─────── Tools act ──────── Agent chooses an action
 ```
 
-**Today, ESDA uses a quasi-streaming loop.** This lets us use models that take turns. The environment can change continuously while the input to each request stays fixed. The adapter decides when a change warrants a new request. The [core loop](src/core/loop.js) in `runAgent` can cancel the pending one and send the new state with the same goal and history. [Try it offline](examples/offline.js).
+ESDA is a general-purpose agent framework. Browser automation is its first application. [Try the core loop offline](examples/offline.js).
 
-**Our research goal is native streaming.** A model trained on [continuous sequences](#what-happens-between-two-screenshots) would receive the full observable state at each time step, including stretches when nothing changes. The model itself would learn to detect changes, decide which ones matter for the task and choose when to act.
+## From quasi-streaming to native streaming
+
+The environment can change several times while a model generates one reply. The models we use typically learn to interact through turn-based examples, with a fixed input for each response. ESDA filters the stream of observations to fit that pattern.
+
+**In today’s quasi-streaming loop, the adapter selects keyframes.** With `runBrowser`, sampling continues during inference. Only selected screenshots reach the model. Intermediate frames stay local. When a change invalidates a pending decision, the [core loop](src/core/loop.js) can cancel the request and send the latest state with the same goal and history.
+
+**Our research goal is native streaming.** The model would receive the full observable state at each time step, including stretches when nothing changes. Trained on [continuous sequences of states, actions, and outcomes](#what-happens-between-two-screenshots), it could learn to detect changes, judge which ones matter, and decide when to act or wait.
 
 ## How the loop works in a browser
-
-With `runBrowser`, the browser adapter samples the screen locally while the model is deciding where to click. The model receives selected screenshots. The intermediate monitoring frames stay local.
 
 You ask the agent to download a report. The page says **Generating report**. While the model is deciding what to do, the site automatically redirects to the download page. **The redirect alone [triggers the next model call](docs/architecture.md#watching-during-inference).** The agent has yet to send its first input. With the new screenshot, it can go straight to **Download**.
 

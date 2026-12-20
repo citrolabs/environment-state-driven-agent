@@ -1,7 +1,7 @@
 <h1 align="center">Agent piloté par l’état de son environnement</h1>
 
 <p align="center">
-  <strong>Un changement dans l’environnement peut déclencher la prochaine décision.</strong>
+  <strong>Laissez l’environnement guider l’agent.</strong>
 </p>
 
 <p align="center">
@@ -20,13 +20,15 @@
   <a href="docs/adapters.md">Adaptateurs</a>
 </p>
 
-**ESDA est un framework généraliste pour créer des agents qui reçoivent des mises à jour de l’état de leur environnement.** L’automatisation du navigateur en est le premier exemple.
+La plupart des agents prennent une décision en réponse à une instruction de l’utilisateur, au résultat d’un outil ou à l’un des événements prédéfinis. Pendant ce temps, le monde dans lequel ils agissent continue de changer.
 
-Un message de l’utilisateur ou le résultat d’un outil peut déclencher un appel au modèle. Avec ESDA, **un changement dans l’environnement peut déclencher un nouvel appel avant même que la réponse précédente n’arrive.**
+**Toute entrée peut se comprendre comme un changement d’état de l’environnement.** C’est l’idée qui sous-tend ESDA.
 
-L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) peut écouter les événements ou relever l’état à intervalles réguliers, indépendamment du modèle. L’agent reçoit automatiquement les mises à jour, sans avoir à interroger périodiquement l’environnement ni à appeler un outil pour savoir ce qui a changé.
+Une instruction de l’utilisateur peut modifier l’objectif. Le résultat d’un outil actualise ce que sait l’agent. Et l’environnement peut évoluer de lui-même, même en l’absence de nouvelle instruction ou de nouveau résultat.
 
-> **L’utilisateur fixe l’objectif. L’adaptateur détecte le changement. ESDA transmet le nouvel état. L’agent décide de la suite.**
+Dans ESDA, l’[adaptateur d’environnement](docs/adapters.md#add-an-environment) suit en continu l’état de l’environnement en écoutant les événements ou en relevant cet état à intervalles réguliers. L’agent reçoit les mises à jour pertinentes sans avoir à les demander. Un changement peut à lui seul déclencher une nouvelle décision, même si le modèle traite encore la requête précédente.
+
+> **L’environnement évolue. L’agent s’adapte en continu.**
 
 ```text
      [1] [2] [3] …
@@ -36,13 +38,17 @@ L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) peut éc
      Environnement      ◀── Les outils agissent ───    L’agent décide
 ```
 
-**Aujourd’hui, ESDA fonctionne en flux quasi continu.** Cette approche convient aux modèles qui fonctionnent par tours successifs. L’environnement peut changer à tout instant, mais les données de chaque requête sont fixées à l’envoi. L’adaptateur détermine quels changements justifient une nouvelle requête. La [boucle principale](src/core/loop.js) de `runAgent` peut annuler la requête en cours et transmettre le nouvel état avec le même objectif et le même historique. [Essayer hors ligne](examples/offline.js).
+ESDA est un framework généraliste pour créer des agents. L’automatisation du navigateur en est la première application. [Essayer la boucle principale hors ligne](examples/offline.js).
 
-**Notre objectif de recherche est un modèle qui traite le flux en continu de façon native.** Il recevrait à chaque instant tout l’état observable, y compris pendant les périodes sans changement. À partir de [séquences continues](#entre-deux-captures-décran), il apprendrait à détecter lui-même les changements, à déterminer lesquels comptent pour la tâche et à décider quand agir.
+## Du flux quasi continu au traitement natif du flux complet
+
+L’environnement évolue en permanence. Les modèles que nous utilisons aujourd’hui apprennent généralement à interagir à partir d’exemples organisés en tours, avec une entrée fixe pour chaque réponse. Pour s’adapter à ce fonctionnement, ESDA sélectionne les instants de la séquence à transmettre au modèle.
+
+**Dans le flux quasi continu d’ESDA, l’adaptateur sélectionne les images clés.** Avec `runBrowser`, il continue à capturer l’écran pendant l’inférence et ne transmet au modèle que les images retenues. Les autres restent sur la machine. Si un changement remet en cause la décision en cours, la [boucle principale](src/core/loop.js) peut annuler la requête et transmettre le dernier état avec le même objectif et le même historique.
+
+**Notre objectif de recherche est un modèle capable de traiter nativement le flux complet.** À chaque instant, il recevrait l’intégralité de l’état observable, y compris pendant les périodes sans changement. En s’entraînant sur des [séquences continues d’états, d’actions et de résultats](#entre-deux-captures-décran), il pourrait apprendre à détecter les changements, à repérer ceux qui comptent pour la tâche et à décider quand agir ou attendre.
 
 ## Le navigateur comme premier exemple
-
-Avec `runBrowser`, l’adaptateur du navigateur capture régulièrement l’écran en local pendant que le modèle décide où cliquer. Le modèle reçoit une sélection de captures. Les images intermédiaires utilisées pour la surveillance restent sur la machine.
 
 Vous demandez à l’agent de télécharger un rapport. La page indique « Génération en cours ». Pendant que le modèle décide de la suite, le site redirige automatiquement le navigateur vers la page de téléchargement. **Cette redirection suffit à [déclencher le prochain appel au modèle](docs/architecture.md#watching-during-inference).** L’agent n’a encore envoyé aucune commande au navigateur. Le modèle reçoit la nouvelle capture et peut cliquer sur « Télécharger ».
 
