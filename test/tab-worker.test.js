@@ -245,6 +245,38 @@ test('worker transfers the review to a new plan, retaining the original navigati
   assert.equal(clicks, 1);
 });
 
+test('a fresh decision can click once beside a changing video through the worker', async (t) => {
+  const f = await fixture(t);
+  const original = f.p1.cdp;
+  const panel = pngjs.PNG.sync.write(image(0, [10, 20, 156, 88])).toString('base64');
+  let playing = false;
+  let clicks = 0;
+  f.p1.cdp = async (method) =>
+    playing && method === 'Page.captureScreenshot' ? { data: panel } : original(method);
+  f.p1.mouse = {
+    click: async () => {
+      clicks++;
+    },
+  };
+  const start = await f.call('resume');
+  const click = (prev, reviewPoint) =>
+    f.call('execute', [{ op: 'click', args: [265, 184] }], {
+      anchorId: prev.frames.at(-1).id,
+      anchorNav: prev.frames.at(-1).nav,
+      sequence: prev.sequence,
+      reviewPoint,
+    });
+  playing = true;
+  const blocked = await click(start);
+  assert.equal(blocked.status, 'stale');
+  assert.equal(clicks, 0);
+  playing = false;
+  const accepted = await click(blocked, blocked.reviewPoint);
+  assert.equal(accepted.status, 'ok');
+  assert.equal(accepted.checks[0].reviewed, true);
+  assert.equal(clicks, 1);
+});
+
 test('a click that introduces a scrollbar returns a new frame without a second input', async (t) => {
   const f = await fixture(t);
   await f.call('resume');

@@ -131,6 +131,9 @@ export interface BrowserObservation extends Observation {
   frames: ModelFrame[];
   anchor: NativeFrame;
   reviewed?: boolean;
+  reviewPoint?: [number, number];
+  /** Consecutive unchanged idle turns before this decision. */
+  idleStreak?: number;
 }
 export interface BrowserAction extends Action {
   args: (number | string)[];
@@ -142,6 +145,8 @@ export interface DriverResult {
   pointer?: [number, number];
   checks?: Array<{ reason?: string }>;
   changed?: boolean;
+  /** Native coordinates eligible for one fresh, matching click proposal. */
+  reviewPoint?: [number, number];
   message?: string;
   sequence?: number;
 }
@@ -150,6 +155,9 @@ export interface DriverContext extends Context {
   plan?: BrowserAction[];
   pointer?: [number, number];
   reviewed?: boolean;
+  reviewPoint?: [number, number];
+  /** Consecutive unchanged idle turns before this decision. */
+  idleStreak?: number;
   keep?: boolean;
   name?: string;
   url?: string;

@@ -231,7 +231,8 @@ test('idle consumes one request, never charges the input budget and sends a new 
       assert.equal(frames[0].id, 2);
       assert.equal(history[0].reply, 'idle');
       assert.match(text, /Idle.*[Nn]o browser input/);
-      assert.match(text, /no visible change/i);
+      assert.match(text, /check the latest image for small changes/i);
+      assert.doesNotMatch(text, /no visible change/i);
       return { text: 'done checked' };
     },
   });
@@ -299,4 +300,72 @@ test('scroll prefetch reuses the selected image and leaves the final frame last'
     observation.frames.map((frame) => frame.id),
     [2, 3],
   );
+});
+
+test('the model must repeat a skipped click on the new observation, with no automatic replay', async () => {
+  for (const reason of ['overlay', 'global', 'distributed']) {
+    const attempts = [];
+    const { driver } = fixture(({ reviewPoint, reviewed, plan }) => {
+      attempts.push({ reviewPoint, reviewed });
+      if (attempts.length === 1)
+        return { status: 'stale', checks: [{ reason }], steps: [], reviewPoint: [190, 150] };
+      return { status: 'ok', steps: [plan[0].op] };
+    });
+    const result = await runAgent({
+      goal: 'Check once',
+      environment: browserEnvironment(driver),
+      model: async ({ history, text, frames }) => {
+        if (history.length === 1) {
+          assert.equal(frames[0].id, 2);
+          assert.match(text, /Skipped · click 190 150/);
+          assert.match(text, /screen changed/i);
+          assert.doesNotMatch(text, /overlay|global|distributed/i);
+        }
+        return { text: ['click 190 150', 'click 190 150', 'idle', 'done checked'][history.length] };
+      },
+    });
+    assert.equal(result.inputs, 1);
+    assert.equal(result.requests, 4);
+    assert.deepEqual(
+      attempts.map((a) => a.reviewPoint),
+      [undefined, [190, 150], undefined],
+    );
+    assert.ok(attempts.every((a) => !a.reviewed));
+  }
+});
+
+test('only an uninterrupted series of unchanged idle turns increases the sampling budget', async () => {
+  const seen = [];
+  const outcomes = [
+    'unchanged',
+    'unchanged',
+    'unchanged',
+    'ok',
+    'unchanged',
+    'moving',
+    'unchanged',
+    'ok',
+    'unchanged',
+    'popup',
+    'unchanged',
+    'resized',
+    'unchanged',
+  ];
+  const { driver } = fixture(({ idleStreak, plan }) => {
+    const status = outcomes[seen.length];
+    seen.push(idleStreak);
+    return { status, steps: [plan[0].op] };
+  });
+  const result = await runAgent({
+    goal: 'Check progress',
+    environment: browserEnvironment(driver),
+    rounds: outcomes.length + 1,
+    model: async () => {
+      if (seen.length === outcomes.length) return { text: 'done checked' };
+      return { text: seen.length === 7 ? 'click 15 20' : 'idle' };
+    },
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(result.inputs, 1);
+  assert.deepEqual(seen, [0, 1, 2, 3, 0, 1, 0, 0, 0, 1, 0, 1, 0]);
 });

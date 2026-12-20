@@ -38,7 +38,15 @@ Input delivery is ordered. It cannot be rolled back. A later step can fail even 
 
 If the task is still in progress and no input is appropriate, reply with `idle` alone. For example, a file upload may still be in progress. The adapter checks for changes against the last supplied frame, including changes that happened during inference. It returns a fresh frame once the screen settles or the local sampling budget expires. A timeout can return an unchanged or moving screen.
 
+The first `idle` has a 500 ms sampling budget. After an unchanged result, consecutive idle turns get 1 second and then at most 2 seconds. A screen update or an input resets the budget. These limits exclude model latency and driver startup. A capture already in progress can overrun the budget.
+
 An idle turn uses a model request and no browser inputs. The task remains active. This is separate from [automatic updates during inference](architecture.md#watching-during-inference). The model cannot specify a delay or request a capture. A batch containing a retired `wait` or `screenshot` command is rejected before dispatch.
+
+### Click review
+
+Suppose a video changes scene while the model is deciding whether to click a button beside it. If the driver blocks a standalone click because of changes away from the target, the model receives the new view and a receipt marking the click as skipped.
+
+The model may propose the same standalone click on that view. The driver can then accept changes elsewhere if the page, viewport and target remain unchanged and the final check is fresh. A different point or a batch goes through ordinary checks. No input is replayed automatically.
 
 ### Navigation keys
 

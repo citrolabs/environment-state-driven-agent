@@ -120,6 +120,8 @@ async function run(dir, job, api) {
   const io = {
     motion,
     reviewed: job.reviewed,
+    reviewPoint: job.reviewPoint,
+    idleStreak: job.idleStreak,
     checkpoint: job.checkpoints
       ? ({ id, width, height, png }, pointer) => {
           check();

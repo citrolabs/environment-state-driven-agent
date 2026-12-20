@@ -185,7 +185,7 @@ test('idle returns a fresh frame on timeout and sends no input or intent', async
   const io = robot([a]);
   const result = await run(io, 'idle');
   assert.equal(result.status, 'unchanged');
-  assert.equal(io.now(), 3000);
+  assert.equal(io.now(), 500);
   assert.deepEqual(result.steps, ['idle']);
   assert.equal(result.frames.length, 1);
   assert.equal(result.frames[0].id, io.count);
@@ -195,8 +195,8 @@ test('idle returns a fresh frame on timeout and sends no input or intent', async
 
 test('idle can see a change that happened during inference and returns as soon as the new view settles', async () => {
   for (const [sequence, time] of [
-    [[other], 300],
-    [[a, a, other, other, other], 500],
+    [[other], 200],
+    [[a, a, other, other, other], 400],
   ]) {
     const io = robot(sequence);
     const result = await run(io, 'idle');
@@ -207,10 +207,38 @@ test('idle can see a change that happened during inference and returns as soon a
   }
 });
 
+test('idle starts sampling immediately, returns small changes and caps backoff at two seconds', async () => {
+  // A badge can be too small to trigger the normal change threshold.
+  const badge = image(0, [288, 10, 7, 8]);
+  for (const [idleStreak, budget] of [
+    [0, 500],
+    [1, 1000],
+    [2, 2000],
+    [3, 2000],
+    [499, 2000],
+  ]) {
+    const io = robot([badge]);
+    io.idleStreak = idleStreak;
+    const result = await run(io, 'idle');
+    assert.equal(result.status, 'unchanged');
+    assert.equal(io.now(), budget);
+    assert.equal(result.frames[0].data, badge.data);
+    assert.deepEqual(io.inputs, []);
+  }
+  const late = robot([badge], 170);
+  const result = await run(late, 'idle');
+  assert.equal(late.now(), 510);
+  assert.equal(result.frames[0].id, 3);
+  const settled = robot([other], 150);
+  settled.idleStreak = 4;
+  assert.equal((await run(settled, 'idle')).status, 'ok');
+  assert.equal(settled.now(), 450);
+});
+
 test('idle returns a moving view within its budget and respects cancellation while sampling', async () => {
   const moving = robot([other, a]);
   assert.equal((await run(moving, 'idle')).status, 'moving');
-  assert.equal(moving.now(), 3000);
+  assert.equal(moving.now(), 500);
   const io = robot([a]);
   io.check = () => {
     if (io.count >= 2) throw Error('cancelled');
@@ -227,6 +255,75 @@ test('an unreviewed animated card still blocks browser inputs', async () => {
     const blocked = await run(input, command);
     assert.equal(blocked.checks[0].reason, 'overlay');
     assert.deepEqual(input.inputs, []);
+  }
+});
+
+test('a repeated standalone click can cross distant changes after one fresh model decision', async () => {
+  const point = [265, 184];
+  const command = 'click 265 184';
+  const panel = image(0, [10, 20, 156, 88]);
+  const strip = image(0, [0, 0, 320, 24]);
+  const spread = image();
+  for (const y of [0, 40, 80]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
+  for (const [current, reason] of [
+    [panel, 'overlay'],
+    [strip, 'global'],
+    [frame(spread), 'distributed'],
+  ]) {
+    const first = robot([current]);
+    const blocked = await run(first, command);
+    assert.equal(blocked.checks[0].reason, reason);
+    assert.equal(blocked.status, 'stale');
+    assert.deepEqual(first.inputs, []);
+    assert.deepEqual(blocked.reviewPoint, point);
+    // Change the kind of interruption as well as the pixels. A second
+    // global check must not block a reviewed overlay, or vice versa.
+    const next = robot([reason === 'overlay' ? image(0, [10, 20, 156, 135]) : panel]);
+    next.reviewPoint = blocked.reviewPoint;
+    const result = await execute(next, parse(command, a), blocked.frames[0]);
+    assert.equal(result.status, 'ok', reason);
+    assert.equal(result.checks[0].reviewed, true);
+    assert.deepEqual(next.inputs, ['click']);
+    assert.equal(result.reviewPoint, undefined);
+  }
+});
+
+test('a click review cannot move, expand to a batch or bypass target, identity or age checks', async () => {
+  const panel = image(0, [10, 20, 156, 88]);
+  const altered = image(0, [10, 20, 156, 88]);
+  altered.data.fill(255, (184 * 320 + 265) * 4, (184 * 320 + 266) * 4);
+  const heat = new Uint8Array(a.w * a.h);
+  heat[184 * a.w + 265] = 100;
+  const command = 'click 265 184';
+  for (const [input, current, latency = 0] of [
+    ['click 266 184', panel],
+    ['click 265 184 || press Enter', panel],
+    ['doubleclick 265 184', panel],
+    ['scroll 265 184 down 120', panel],
+    [command, altered],
+    [command, { ...panel, heat }],
+    [command, { ...panel, nav: 9 }],
+    [command, { ...panel, page: 'other' }],
+    [command, { ...panel, width: 319 }],
+    [command, panel, 501],
+  ]) {
+    const io = robot([current], latency);
+    io.reviewPoint = [265, 184];
+    const result = await execute(io, parse(input, a), { ...a, nav: 1, heat: new Uint8Array(heat) });
+    assert.deepEqual(io.inputs, [], input);
+    assert.ok(result.checks[0].reason, input);
+    if (latency) assert.equal(result.status, 'check_timeout');
+  }
+});
+
+test('a changed target or navigation during settlement cannot carry a click review forward', async () => {
+  const panel = image(0, [10, 20, 156, 88]);
+  for (const next of [image(0, [255, 170, 22, 25]), { ...panel, nav: 2 }]) {
+    const io = robot([{ ...panel, nav: 1 }, next, next, next, next]);
+    const result = await execute(io, parse('click 265 184', a), { ...a, nav: 1 });
+    assert.equal(result.status, 'stale');
+    assert.equal(result.reviewPoint, undefined);
+    assert.deepEqual(io.inputs, []);
   }
 });
 

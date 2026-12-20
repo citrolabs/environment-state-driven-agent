@@ -10,6 +10,11 @@ const maxCheckAgeMs = 500;
 // Keep its real coordinates for dispatch, pointer tracking and subsequent sampling.
 const localTargets = (action) => (action.op === 'scroll' ? [] : points(action));
 
+// A repeated click can ignore a distant repaint only when even the raw
+// pixels around the target stayed put. Motion discounting never applies here.
+const unchangedTarget = (diff) =>
+  !diff.identity && !diff.dynamicTarget && diff.near === 0 && diff.center === 0;
+
 // A decision remains tied to the model's final image; intermediate photos
 // only change what the next request will see. They never authorize clicks.
 export function execute(io, plan, anchor, pointer, progress = { steps: [], checks: [] }) {
@@ -19,7 +24,8 @@ export function execute(io, plan, anchor, pointer, progress = { steps: [], check
 async function executeSteps(io, plan, anchor, pointer, progress) {
   // The caller keeps the confirmed prefix even on a mid-batch tab switch.
   const { steps, checks } = progress;
-  const singleClick = plan.length === 1 && plan[0].op === 'click';
+  const point = plan.length === 1 && plan[0].op === 'click' ? plan[0].args : undefined;
+  const repeatedClick = point && io.reviewPoint?.[0] === point[0] && io.reviewPoint[1] === point[1];
   const photos = [];
   let lastInput,
     before = anchor,
@@ -37,12 +43,20 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
     const frames = photos.map(({ image, pointer }) => (pointer ? { ...image, pointer } : image));
     // A remote cut alone is not visible progress. Always return the receipt
     // and the fresh frame, even if the page gave no feedback at the target.
-    const click = singleClick && lastInput ? pointer : undefined;
-    const diff = latest && compare(anchor, latest, click ? [click] : []);
+    const diff = latest && compare(anchor, latest, point ? [point] : []);
+    // The replacement frame may have changed again during settlement.
+    // Bind review to this observation only if the target survived both checks.
+    const blocked = checks.at(-1);
+    const reviewable =
+      point &&
+      status === 'stale' &&
+      distantChange(blocked.reason) &&
+      unchangedTarget(blocked) &&
+      unchangedTarget(diff);
     const changed = Boolean(
       diff &&
       changeRate(diff) >= 0.01 &&
-      (!click || regionOutside(anchor, latest, diff, click) === undefined),
+      (!lastInput || !point || regionOutside(anchor, latest, diff, point) === undefined),
     );
     return {
       status,
@@ -52,6 +66,7 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
       checks,
       pointer,
       changed,
+      ...(reviewable ? { reviewPoint: point } : {}),
     };
   };
 
@@ -119,11 +134,13 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
           ? { identityOnly: true, identity: viewChanged(before, current) }
           : compare(reference, current, coordinates, focusY, canDiscount);
         // A model review applies only to the first input on the reviewed image.
-        const reviewed = io.reviewed && !lastInput && diff.overlay;
-        let risk = guardReason(diff, currentTargets.length > 0, reviewed);
+        const overlayReview = io.reviewed && !lastInput && diff.overlay;
+        let risk = guardReason(diff, currentTargets.length > 0, overlayReview);
+        const clickReview = repeatedClick && distantChange(risk) && unchangedTarget(diff);
+        if (clickReview) risk = undefined;
         // A stable click next to a scene cut needs two independent captures
         // against the original anchor. Never retry an unsafe target into a pass.
-        const eligible = singleClick && (confirming || (attempt === 0 && distantChange(risk)));
+        const eligible = point && (confirming || (attempt === 0 && distantChange(risk)));
         const outside = eligible ? regionOutside(reference, current, diff, args) : undefined;
         const needsConfirmation = outside !== undefined && !confirming;
         if (outside !== undefined) risk = undefined;
@@ -138,7 +155,7 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
           captureMs,
           limitMs: maxCheckAgeMs,
           ...diff,
-          ...(reviewed && !reason && !needsConfirmation ? { reviewed: true } : {}),
+          ...((overlayReview || clickReview) && !reason && !needsConfirmation ? { reviewed: true } : {}),
           ...(outside !== undefined ? { regionOutside: outside, needsConfirmation } : {}),
           reason,
         });

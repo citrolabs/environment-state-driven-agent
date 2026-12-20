@@ -15,7 +15,7 @@ const messages = {
   resized: 'The viewport changed. Locate the controls again.',
   check_timeout: 'The preflight check timed out.',
   moving: 'The screen is still changing.',
-  unchanged: 'No visible change before the sampling timeout.',
+  unchanged: 'Sampling ended. Check the latest image for small changes.',
 };
 
 function feedback(result, plan, reason) {
@@ -69,6 +69,7 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
   async function execute(plan, observation, { prefetch, ...ctx }) {
     const { anchor, frames, reviewed = false } = observation;
     tabChanged = false;
+    const idleStreak = plan[0].op === 'idle' ? (observation.idleStreak ?? 0) : 0;
     const prepared = new Map();
     // Encode a scroll checkpoint while later inputs run. The final receipt
     // remains authoritative. Guard samples must never reach an upload queue.
@@ -93,6 +94,8 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
         anchor,
         pointer,
         reviewed,
+        reviewPoint: observation.reviewPoint,
+        idleStreak,
         onCheckpoint,
         plan: toViewport(batch, frames.at(-1), anchor),
       }),
@@ -106,13 +109,22 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
     pointer = result.pointer;
     receipt.observation = await observeResult(result, prepared);
     prepared.clear();
+    // Only this observation carries the backoff. A replacement frame from
+    // the watcher, a navigation or a fresh task starts at the first budget.
+    if (status === 'unchanged' && plan[0].op === 'idle') receipt.observation.idleStreak = idleStreak + 1;
     const next = plan[steps.length];
-    const review =
-      (status === 'partial' || status === 'stale') && reason === 'overlay' && next && isInput(next);
-    receipt.observation.reviewed = Boolean(review);
+    const singleClick = plan.length === 1 && plan[0].op === 'click';
+    const overlayReview =
+      !singleClick &&
+      (status === 'partial' || status === 'stale') &&
+      reason === 'overlay' &&
+      next &&
+      isInput(next);
+    receipt.observation.reviewed = Boolean(overlayReview);
+    if (singleClick && status === 'stale') receipt.observation.reviewPoint = result.reviewPoint;
     const sent = plan.slice(0, steps.length).filter(isInput);
     receipt.failedCheck =
-      (status === 'stale' && !review) ||
+      (status === 'stale' && !overlayReview && !receipt.observation.reviewPoint) ||
       status === 'check_timeout' ||
       (status === 'resized' && !sent.length && isInput(plan[0]));
     const batch = sent.length && result.changed === false ? JSON.stringify(sent) : '';

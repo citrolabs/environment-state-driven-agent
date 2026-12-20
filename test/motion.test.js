@@ -156,7 +156,7 @@ test('local motion does not cancel inference, delay ordinary settling or end idl
     } else {
       const result = await waitForFrame(io, mode, anchor);
       assert.equal(result.status, mode === 'idle' ? 'unchanged' : 'stable');
-      assert.equal(io.now(), mode === 'idle' ? 3000 : 300);
+      assert.equal(io.now(), mode === 'idle' ? 500 : 300);
     }
   }
 });

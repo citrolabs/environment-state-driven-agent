@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The browser adapter chooses when to capture and deliver frames. A standalone `idle` yields the turn without sending input. The `wait` and `screenshot` commands have been removed.
+- A distant video or animation can trigger one fresh decision about a standalone click. If the model chooses the same point again and the target stays unchanged, the browser can proceed despite further changes elsewhere.
+- The browser adapter chooses when to capture and deliver frames. A standalone `idle` yields the turn without sending input. Sampling starts immediately with a 500 ms budget, increasing to 1 second and then 2 seconds on consecutive unchanged turns. The `wait` and `screenshot` commands have been removed.
 
 ### 0.1.0 experimental preview
 

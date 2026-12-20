@@ -63,4 +63,6 @@ Reuse `browserEnvironment(driver)` to retain the [action protocol](actions.md), 
 4. Append an intent before each input and an acknowledgement after it. The [ego lite worker](../src/environments/ego/worker.js) records these separately so a crash cannot silently replay an uncertain input.
 5. On `pause`, hand control back. On `finish`, release only tabs created by the task and respect the keep option.
 
+The shared executor can return a `reviewPoint` in native viewport pixels with a skipped click. Forward the next execution context’s `reviewPoint` to the executor with its matching observation. It is valid for one decision only. Keep it out of persistent state. Forward `idleStreak` as well so that the executor can back off when consecutive idle turns return unchanged screens.
+
 In a source checkout, run the contract tests in `test/browser.test.js` and `test/tab-worker.test.js`. For custom drivers with their own persistence format, use `runAgent` directly. The bundled `runBrowser` session store expects a creation event and the receipt journal format demonstrated by the default driver.

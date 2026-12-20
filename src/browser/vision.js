@@ -118,12 +118,15 @@ export async function waitForFrame(io, mode, base, target, first) {
   const idle = mode === 'idle';
   const monitoring = mode === 'watch';
   const start = io.now();
-  const end = start + (idle ? 3000 : 1500);
+  // Idle sends no input, so the first capture needs no post-action delay.
+  // Consecutive unchanged turns back off from 500 ms to 1 s and then 2 s.
+  const budget = idle ? Math.min(2000, 500 * 2 ** (io.idleStreak ?? 0)) : 1500;
+  const end = start + budget;
   let prev = first,
     changed = !idle,
     steady = 0;
   do {
-    const immediate = !idle && base?.motion?.mode === 'continuous';
+    const immediate = idle || base?.motion?.mode === 'continuous';
     const next = prev ? prev.at + 100 : start + (immediate ? 0 : 100);
     await io.sleep(Math.max(0, Math.min(next, end) - io.now()));
     io.check();
