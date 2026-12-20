@@ -30,6 +30,7 @@ export async function runBrowser(options) {
     };
     const adapter = driver ? driver(config) : new EgoDriver(config);
     const environment = browserEnvironment(adapter, { ...options, url });
+    let awaitingReceipt = false;
     onEvent?.({ op: 'session', id: session.id, replay: replay?.path });
     try {
       const result = await runAgent({
@@ -42,13 +43,27 @@ export async function runBrowser(options) {
         initial: session.initial,
         // Keep opaque tab identities in the local checkpoint only. Neither
         // the model nor the replay needs an SDK handle or navigation history.
-        save: (state) =>
+        save(state) {
+          awaitingReceipt = state.executing;
           session.save({
             ...state,
             tabTrail: adapter instanceof EgoDriver ? adapter.session?.trail : undefined,
-          }),
+          });
+        },
         trace: replay,
         onEvent(event) {
+          if (event.op === 'execute') awaitingReceipt = false;
+          // A worker can confirm individual inputs before a takeover interrupts
+          // the batch. Only the missing receipt needs a journal read.
+          if (event.op === 'stop' && awaitingReceipt) {
+            try {
+              event.inputs += session
+                .read()
+                .filter((row) => row.state === 'sent' && Number(row.request) === event.round).length;
+            } catch {
+              // Keep the last known count and the original error if the journal is incomplete.
+            }
+          }
           session.record(event);
           onEvent?.(event);
         },

@@ -14,7 +14,10 @@ export function report(event) {
 }
 
 export function summarize({ requests, inputs, elapsed, tokens: t }) {
-  const lines = [requests + ' requests · ' + inputs + ' inputs · ' + (elapsed / 1000).toFixed(3) + ' s'];
+  const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
+  const lines = [
+    count(requests, 'request') + ' · ' + count(inputs, 'input') + ' · ' + (elapsed / 1000).toFixed(3) + ' s',
+  ];
   if (t.reported)
     lines.push(
       t.total +
@@ -28,6 +31,7 @@ export function summarize({ requests, inputs, elapsed, tokens: t }) {
         requests +
         ' requests reported',
     );
+  else if (requests) lines.push('Token usage unavailable · 0/' + requests + ' requests reported');
   if (t.cacheInput) lines.push('Input cache hit rate ' + ((100 * t.cached) / t.cacheInput).toFixed(2) + '%');
   if (t.priced)
     lines.push(
@@ -39,6 +43,7 @@ export function summarize({ requests, inputs, elapsed, tokens: t }) {
         requests +
         ' requests priced',
     );
+  else if (requests) lines.push('Estimated cost unavailable · 0/' + requests + ' requests priced');
   return lines.join('\n');
 }
 

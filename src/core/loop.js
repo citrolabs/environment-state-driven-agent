@@ -157,7 +157,8 @@ export async function runAgent(options) {
     }
     return await pause(cap);
   } finally {
-    event('stop', { requests, inputs });
+    // Preserve cumulative usage even when a takeover or cancellation prevents a result.
+    event('stop', totals());
     await model.close?.();
   }
 }

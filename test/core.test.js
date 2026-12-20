@@ -149,3 +149,82 @@ test('syntax corrections fall back to one step, then stop after four bad replies
   assert.equal(calls, 4);
   assert.equal(result.inputs, 0);
 });
+
+test('the stop event keeps earlier usage when a takeover cancels an in-flight model request', async () => {
+  const environment = counter();
+  const events = [];
+  let turn = 0;
+  environment.watch = async () => {
+    throw Error('User takeover');
+  };
+  await assert.rejects(
+    runAgent({
+      goal,
+      environment,
+      onEvent: (e) => events.push(e),
+      model: async ({ signal }) => {
+        if (!turn++)
+          return {
+            text: 'increment',
+            usage: { input: 20, output: 3, total: 23, cached: 10, costNanoCny: 5000 },
+          };
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        throw Error('Aborted');
+      },
+    }),
+    /User takeover/,
+  );
+  const failed = events.find((e) => e.status === 'watch-error');
+  assert.ok(Number.isFinite(failed.ms));
+  const stop = events.at(-1);
+  assert.equal(stop.op, 'stop');
+  assert.equal(stop.requests, 2);
+  assert.equal(stop.inputs, 1);
+  assert.deepEqual(stop.tokens, {
+    reported: 1,
+    input: 20,
+    output: 3,
+    total: 23,
+    cached: 10,
+    cacheInput: 20,
+    costNanoCny: 5000,
+    priced: 1,
+  });
+});
+
+test('cancellation after a response retains its usage and active time without dispatch', async () => {
+  const cancel = new AbortController();
+  let stop;
+  await assert.rejects(
+    runAgent({
+      environment: counter(),
+      goal,
+      signal: cancel.signal,
+      initial: {
+        requests: 2,
+        elapsed: 2200,
+        tokens: { reported: 1, input: 100, output: 10, total: 110, priced: 1, costNanoCny: 1000000 },
+      },
+      model: async () => ({
+        text: 'increment',
+        usage: { input: 30, output: 2, total: 32, costNanoCny: 300000 },
+      }),
+      onEvent(event) {
+        if (event.op === 'response') cancel.abort();
+        if (event.op === 'stop') stop = event;
+      },
+    }),
+    { name: 'AbortError' },
+  );
+  assert.equal(stop.inputs, 0);
+  assert.equal(stop.requests, 3);
+  assert.ok(stop.elapsed >= 2200);
+  assert.deepEqual(stop.tokens, {
+    reported: 2,
+    input: 130,
+    output: 12,
+    total: 142,
+    priced: 2,
+    costNanoCny: 1300000,
+  });
+});

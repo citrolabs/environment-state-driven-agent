@@ -99,8 +99,7 @@ async function main() {
   const stop = () => cancel.abort();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  let session,
-    remaining = true;
+  let session, totals;
   try {
     console.error(
       'Sending your task, action history and screenshots to ' +
@@ -127,15 +126,12 @@ async function main() {
         if (e.op === 'session') {
           session = e;
           console.error('Session ' + e.id);
-        } else report(e);
+        } else if (e.op === 'stop') totals = e;
+        else report(e);
       },
     });
+    totals = result;
     console.log(printable(result.message));
-    console.error(summarize(result));
-    remaining =
-      result.requests < limits.requests &&
-      result.inputs < limits.inputs &&
-      result.elapsed < limits.durationMs;
     if (result.status === 'paused') process.exitCode = 2;
   } catch (error) {
     process.exitCode = cancel.signal.aborted ? 130 : 1;
@@ -143,6 +139,12 @@ async function main() {
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
+    if (totals) console.error(summarize(totals));
+    const remaining =
+      !totals ||
+      (totals.requests < limits.requests &&
+        totals.inputs < limits.inputs &&
+        totals.elapsed < limits.durationMs);
     if (session?.replay && existsSync(session.replay)) console.error('Replay ' + session.replay);
     if (process.exitCode && remaining && session && hasCheckpoint(v.directory, session.id))
       console.error('Check the page before resuming with the same model and --resume ' + session.id);

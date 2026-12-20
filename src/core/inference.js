@@ -41,8 +41,8 @@ export async function infer(model, args, watch) {
           return { event: event.status === 'quiet' ? { status: 'stale' } : event, ms: cancelledAt, usage };
         }
       } catch (error) {
-        cancel.abort();
-        return { watchError: error, usage };
+        invalidate();
+        return { watchError: error, ms: cancelledAt, usage };
       }
     }
   }

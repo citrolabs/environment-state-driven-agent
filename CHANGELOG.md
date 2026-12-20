@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The CLI prints cumulative session time, confirmed inputs, token usage and available cost estimates even when a run ends with a takeover, cancellation or error.
 - Model screenshots and their replay copies include four cyan coordinate references alongside the pink cursor. Native captures used for visual checks stay unmarked.
 - At the start of a tab's history, `back` can return to its verified source tab. An unavailable destination gives the model a new decision without sending input. Replay flags interrupted and unconfirmed actions.
 - The prompt separates complete replies into examples. Invalid commands receive step-specific corrections. The parser accepts an isolated Markdown wrapper and unambiguous action lines while preserving multiline text.

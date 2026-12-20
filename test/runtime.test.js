@@ -77,6 +77,58 @@ test('replay escapes untrusted text and a resume restores exact observations wit
   await assert.rejects(runBrowser({ ...opts, model, resume: first.id }), /finished/);
 });
 
+test('takeover counts only confirmed inputs and preserves model usage even without replay', async (t) => {
+  const opts = options(t);
+  const events = [];
+  let turn = 0;
+  const usage = { input: 100, output: 5, total: 105, cached: 80, costNanoCny: 1250000 };
+  await assert.rejects(
+    runBrowser({
+      ...opts,
+      replay: false,
+      onEvent: (e) => events.push(e),
+      model: async () => ({ text: ++turn === 1 ? 'click 10 10' : 'click 40 30 || press Enter', usage }),
+      driver(config) {
+        const driver = opts.driver(config);
+        return {
+          async call(op, args) {
+            if (op !== 'execute' || turn === 1) return driver.call(op, args);
+            for (const [state, step] of [
+              ['sending', 1],
+              ['sent', 1],
+              ['sending', 2],
+            ]) {
+              appendFileSync(
+                config.journal,
+                JSON.stringify({ state, step, op: args.plan[step - 1].op, request: args.request }) + '\n',
+              );
+            }
+            throw Error('The user has taken control.');
+          },
+        };
+      },
+    }),
+    /user has taken control/,
+  );
+  const stops = events.filter((e) => e.op === 'stop');
+  assert.equal(stops.length, 1);
+  const [stop] = stops;
+  assert.equal(stop.requests, 2);
+  assert.equal(stop.inputs, 2);
+  assert.equal(stop.tokens.total, 210);
+  assert.equal(stop.tokens.costNanoCny, 2500000);
+  const id = events[0].id;
+  const resumed = await runBrowser({
+    ...opts,
+    resume: id,
+    verified: true,
+    model: async () => ({ text: 'done checked' }),
+  });
+  assert.equal(resumed.inputs, 2);
+  assert.equal(resumed.requests, 3);
+  assert.deepEqual(resumed.tokens, stop.tokens);
+});
+
 test('a successful model response cannot hide a missing execution receipt in replay', async (t) => {
   for (const intent of [false, true]) {
     const opts = options(t);

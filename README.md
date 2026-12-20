@@ -224,7 +224,7 @@ Run the second command only for a paused task. Reuse the same provider, endpoint
 | `--directory PATH` | Change the local session root from `~/.esda`                                         |
 | `--help`           | List all CLI options                                                                 |
 
-A task allows **500 model attempts, 1,250 inputs and 30 active minutes** across resumptions. Retries and cancellations count. A pause exits with code 2. The CLI reports elapsed time, usage, cache hits when available and an estimated DeepSeek Flash cost for requests with pricing data.
+A task allows **500 model attempts, 1,250 inputs and 30 active minutes** across resumptions. Retries and cancellations count. A pause exits with code 2. The CLI prints cumulative active time, confirmed inputs, token usage, cache hits and estimated DeepSeek Flash cost, even after a takeover, cancellation or error. The summary shows how many requests supplied usage and pricing data.
 
 ## JavaScript SDK
 

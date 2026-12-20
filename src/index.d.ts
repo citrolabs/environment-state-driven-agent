@@ -91,6 +91,10 @@ export interface Environment<O extends Observation = Observation, A extends Acti
 }
 export interface AgentEvent {
   op: string;
+  /** Cumulative session totals on the stop event, including interrupted runs. */
+  requests?: number;
+  inputs?: number;
+  tokens?: AgentResult['tokens'];
   round?: number;
   id?: string;
   elapsed?: number;

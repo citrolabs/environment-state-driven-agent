@@ -224,7 +224,7 @@ Usa el segundo comando solo si la tarea está en pausa. Sustituye `SESSION_ID` p
 | `--directory PATH` | Cambia el directorio de las sesiones, que por defecto es `~/.esda`                                                        |
 | `--help`           | Muestra todas las opciones de la CLI                                                                                      |
 
-Cada tarea permite **500 solicitudes al modelo, 1250 entradas y 30 minutos de ejecución activa** en total, aunque la reanudes varias veces. Los reintentos y las cancelaciones cuentan. Una pausa devuelve el código de salida 2. La CLI muestra el tiempo transcurrido y el consumo de tokens. Cuando dispone de los datos necesarios, también muestra la tasa de aciertos de caché y el coste estimado de DeepSeek Flash.
+Cada tarea permite **500 solicitudes al modelo, 1250 entradas y 30 minutos de ejecución activa** en total, aunque la reanudes varias veces. Los reintentos y las cancelaciones cuentan. Una pausa devuelve el código de salida 2. Aunque tomes el control, canceles la tarea o se produzca un error, la CLI muestra el tiempo de ejecución acumulado, las entradas confirmadas, el consumo de tokens, la tasa de aciertos de caché y el coste estimado de DeepSeek Flash. El resumen indica cuántas solicitudes aportaron datos de consumo y precios.
 
 ## SDK de JavaScript
 

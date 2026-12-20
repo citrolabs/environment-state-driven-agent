@@ -15,7 +15,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readKey } from '../src/runtime/credentials.js';
-import { report } from '../src/runtime/report.js';
+import { report, summarize } from '../src/runtime/report.js';
+import { openSession } from '../src/runtime/session.js';
 
 const cli = fileURLToPath(new URL('../bin/esda.js', import.meta.url));
 // Isolate every invocation from developer credentials and local model preferences.
@@ -198,6 +199,67 @@ test(
     assert.match(run('--resume', empty).stderr, /no saved checkpoint/i);
   },
 );
+
+test(
+  'an interrupted resume prints the cumulative summary once alongside the original error',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { dir, env, install, run } = setup(t);
+    install();
+    env.DEEPSEEK_API_KEY = 'sk-' + 'private'.repeat(4);
+    const session = openSession({
+      directory: dir,
+      route: 'https://api.deepseek.com/chat/completions#deepseek-flash',
+    });
+    session.record({ state: 'created', spaceId: 1, name: 'test' });
+    session.save({
+      goal: 'Private task',
+      history: [],
+      elapsed: 1234,
+      requests: 1,
+      inputs: 1,
+      tokens: {
+        reported: 1,
+        input: 100,
+        output: 10,
+        total: 110,
+        cacheInput: 100,
+        cached: 40,
+        priced: 1,
+        costNanoCny: 1000000,
+      },
+    });
+    // Include one response already in the checkpoint, one newer and one unreported.
+    session.record({ op: 'response', round: 1, usage: { total: 110 } });
+    session.record({ op: 'request', round: 2 });
+    session.record({
+      op: 'response',
+      round: 2,
+      usage: { input: 100, output: 20, total: 120, cached: 60, costNanoCny: 2500000 },
+    });
+    session.record({ op: 'request', round: 3 });
+    session.close();
+    const result = run('--resume', session.id);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /Cannot complete the ego lite call/);
+    const elapsed = result.stderr.match(/3 requests · 1 input · (\d+\.\d{3}) s/);
+    assert.ok(Number(elapsed?.[1]) >= 1.234);
+    assert.match(result.stderr, /230 tokens \(200 in, 30 out\) · 2\/3 requests reported/);
+    assert.match(result.stderr, /Input cache hit rate 50\.00%/);
+    assert.match(result.stderr, /Estimated cost CNY 0\.00350000 · 2\/3 requests priced/);
+    assert.equal(result.stderr.match(/requests reported/g).length, 1);
+    assert.ok(result.stderr.includes('--resume ' + session.id));
+    assert.doesNotMatch(result.stderr, /private/i);
+  },
+);
+
+test('unreported usage and unavailable pricing never look like zero spend', () => {
+  const lines = summarize({ requests: 1, inputs: 0, elapsed: 30, tokens: { reported: 0 } });
+  assert.match(lines, /Token usage unavailable/);
+  assert.match(lines, /Estimated cost unavailable/);
+  assert.doesNotMatch(lines, /CNY 0|0 tokens/);
+});
 
 test('an empty execution receipt does not imply the agent requested an observation', (t) => {
   const output = t.mock.method(console, 'error', () => {});

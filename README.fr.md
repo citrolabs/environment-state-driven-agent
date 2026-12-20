@@ -224,7 +224,7 @@ La deuxième commande est réservée aux tâches en pause. Remplacez `SESSION_ID
 | `--directory PATH` | Change le répertoire de stockage des sessions, par défaut `~/.esda`                                                                      |
 | `--help`           | Affiche toutes les options de la CLI                                                                                                     |
 
-Les limites se cumulent sur toutes les reprises d’une même tâche, avec un maximum de **500 requêtes au modèle, 1 250 entrées et 30 minutes d’exécution active**. Les nouvelles tentatives et les annulations comptent aussi. Une pause renvoie le code de sortie 2. La CLI affiche la durée et la consommation de jetons ainsi que, si les données sont disponibles, le taux de succès du cache et le coût estimé des requêtes DeepSeek Flash.
+Les limites se cumulent sur toutes les reprises d’une même tâche, avec un maximum de **500 requêtes au modèle, 1 250 entrées et 30 minutes d’exécution active**. Les nouvelles tentatives et les annulations comptent aussi. Une pause renvoie le code de sortie 2. Même après une reprise en main, une annulation ou une erreur, la CLI affiche le temps d’activité cumulé, les entrées confirmées, la consommation de jetons, le taux de succès du cache et le coût estimé de DeepSeek Flash. Le bilan indique le nombre de requêtes pour lesquelles les données de consommation et de tarification sont disponibles.
 
 ## SDK JavaScript
 
