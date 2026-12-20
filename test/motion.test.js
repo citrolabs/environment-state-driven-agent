@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MotionDetector } from '../src/browser/motion.js';
-import { compare, frame, guardReason, majorChange, waitForFrame, watchFrame } from '../src/browser/vision.js';
+import { compare, frame, guardReason, waitForFrame, watchFrame } from '../src/browser/vision.js';
 import { execute } from '../src/browser/execute.js';
 import { parse } from '../src/browser/dsl.js';
 import { image, robot } from './support.js';
@@ -39,7 +39,6 @@ test('video is learned and decays by elapsed time, a static foreground stays unm
   const d = compare(anchor, other);
   assert.equal(d.global, 0.6);
   assert.equal(d.weighted, 0);
-  assert.equal(majorChange(d), false);
   assert.equal(guardReason(d), undefined);
   assert.equal(motion.observe(panel(180), 11000).motion.mode, 'normal');
 });
@@ -94,14 +93,14 @@ test('serialized state continues learning, but scroll, navigation and a new page
   }
 });
 
-test('consent cannot be learned retrospectively, and new overlays and changed targets block', async () => {
+test('only shared motion is discounted globally and point targets use raw pixels', async () => {
   const { motion, anchor } = train();
   const other = motion.observe(panel(180), 2750);
-  assert.ok(majorChange(compare(panel(60), other)));
-  assert.equal(guardReason(compare(anchor, other, [[40, 40]]), true), 'target');
-  assert.ok(majorChange(compare(anchor, { ...other, page: 'elsewhere' })));
+  assert.equal(guardReason(compare(panel(60), other)), 'global');
+  assert.equal(guardReason(compare(anchor, other, [[40, 40]])), 'target');
+  assert.equal(guardReason(compare(anchor, { ...other, page: 'elsewhere' })), 'identity');
   const overlay = motion.observe(panel(60, 192, 240, [200, 40, 100, 100]), 3000);
-  assert.ok(majorChange(compare(anchor, overlay)));
+  assert.equal(guardReason(compare(anchor, overlay)), 'global');
   for (const [cmd, expected] of [
     ['click 270 180', 'ok'],
     ['click 80 80', 'stale'],
@@ -133,8 +132,8 @@ test('a quiet watch learns a carousel for later decisions without cancelling the
   const restored = new MotionDetector(JSON.parse(JSON.stringify(motion.snapshot())));
   const next = restored.observe(slide(180), 5750);
   assert.equal(next.motion.coverage, 0.125);
-  assert.equal(majorChange(compare(anchor, next)), true);
-  assert.equal(majorChange(compare(next, restored.observe(slide(60), 6000))), false);
+  assert.equal(compare(anchor, next).weighted, 0.125);
+  assert.equal(compare(next, restored.observe(slide(60), 6000)).weighted, 0);
 });
 
 test('with motion learning off, a view change still invalidates the request', async () => {
@@ -174,17 +173,16 @@ test('full-screen motion returns one fresh frame but cannot authorize a blind cl
   assert.deepEqual(blocked.inputs, []);
 });
 
-test('a hot region cannot hide a local change during idle or authorize an all-hot target', async () => {
+test('idle sees new changes while past motion alone cannot invalidate identical pixels', async () => {
   const { motion, anchor } = train();
   const trigger = panel(180, 192, 240, [241, 60, 28, 26]);
   const io = movingRobot(motion, [trigger]);
   const observed = await waitForFrame(io, 'idle', anchor, [254, 73]);
   assert.equal(observed.status, 'stable');
   const full = train(image);
-  // A repeating video can return to the same color by coincidence.
   const frozen = movingRobot(full.motion, [image(60)]);
-  assert.equal((await execute(frozen, parse('click 80 80', full.anchor), full.anchor)).status, 'stale');
-  assert.deepEqual(frozen.inputs, []);
+  assert.equal((await execute(frozen, parse('click 80 80', full.anchor), full.anchor)).status, 'ok');
+  assert.deepEqual(frozen.inputs, ['click']);
 });
 
 test('a cold automatic observation stops waiting on repeated motion, never on one repaint', async () => {
@@ -207,11 +205,25 @@ test('a new static panel inside previously continuous video regains its checks',
   const d = compare(anchor, panelWithDialog);
   assert.equal(panelWithDialog.heat[60 * 320 + 60] < 80, true);
   assert.ok(panelWithDialog.heat[60 * 320 + 160] >= 80);
-  assert.ok(majorChange(d));
-  assert.equal(guardReason(d), 'overlay');
+  assert.equal(guardReason(d), 'global');
 });
 
-test('keyboard input without a known focus keeps the raw guard in full motion', async () => {
+test('the same motion evidence applies to every input regardless of earlier clicks or keys', async () => {
+  const { motion, anchor } = train();
+  for (const cmd of ['type search', 'press Escape', 'click 260 120', 'scroll 260 120 up 60']) {
+    for (const previous of [null, { op: 'click', args: [260, 120] }, { op: 'press', args: ['Tab'] }]) {
+      const restored = new MotionDetector(motion.snapshot());
+      if (previous) restored.dispatched(previous);
+      const io = movingRobot(restored, [panel(180)]);
+      const result = await execute(io, parse(cmd, anchor), anchor);
+      assert.equal(result.checks[0].global, 0.6);
+      assert.equal(result.checks[0].weighted, 0);
+      assert.equal(io.inputs.length, 1);
+    }
+  }
+});
+
+test('keyboard input keeps the raw guard in full motion', async () => {
   for (const cmd of ['press Enter', 'type test']) {
     const { motion, anchor } = train(image);
     const io = movingRobot(motion, [image(180), image(60)]);

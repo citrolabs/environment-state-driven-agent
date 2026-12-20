@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from '../src/browser/dsl.js';
 import { execute } from '../src/browser/execute.js';
-import { frame } from '../src/browser/vision.js';
 import { image, robot } from './support.js';
 const a = image(),
   other = image(255);
@@ -22,29 +21,21 @@ test('the editor receives only the draft and the environment supplies the final 
   assert.equal(result.frames.length, 1);
 });
 
-test('the environment reuses up to two settled scroll frames and always sends the final frame last', async () => {
-  const io = robot([a]);
-  let y = 0;
-  io.send = async () => {
-    y += 45;
-  };
-  io.capture = async () => ({ ...image(y), id: ++io.count, at: io.now() });
-  const checkpoints = [];
-  io.checkpoint = (f, p) => checkpoints.push([f.id, p]);
-  const result = await run(io, Array(4).fill('scroll 70 20 down 400').join(' || '));
-  assert.equal(result.status, 'ok');
-  assert.deepEqual(result.steps, Array(4).fill('scroll'));
-  assert.deepEqual(
-    result.frames.map((f) => f.id),
-    [4, 8, 16],
-  );
-  assert.deepEqual(checkpoints, [
-    [4, [70, 20]],
-    [8, [70, 20]],
-  ]);
-  assert.equal(io.now(), 1200);
-  const unchanged = robot([a]);
-  assert.equal((await run(unchanged, 'scroll 70 20 down 400 || scroll 70 20 down 400')).frames.length, 1);
+test('changes between inputs never authorize a later step against an unseen baseline', async () => {
+  for (const cmd of [
+    'scroll 70 20 down 400 || scroll 70 20 down 400',
+    'press ArrowDown || press ArrowRight',
+    'click 240 180 || type message',
+    'press ControlOrMeta+A || type search',
+    'click 240 180 || click 250 180',
+  ]) {
+    const io = robot([a, other, other, other]);
+    const result = await run(io, cmd);
+    assert.equal(result.status, 'partial', cmd);
+    assert.equal(io.inputs.length, 1, cmd);
+    assert.equal(result.checks[1].reason, 'global');
+    assert.equal(result.frames.at(-1).data, other.data);
+  }
 });
 
 test('a redirect while a scroll settles stops the next scroll even when the new page looks identical', async () => {
@@ -71,7 +62,7 @@ test('ordinary actions share one automatic final capture without exposing prefli
 });
 
 test('stale target or changed page never reaches input', async () => {
-  for (const io of [robot([image(0, [10, 10, 20, 20])]), robot([other]), robot([{ ...a, page: 2 }])]) {
+  for (const io of [robot([image(0, [10, 10, 30, 30])]), robot([other]), robot([{ ...a, page: 2 }])]) {
     const result = await run(io, 'click 18 18 || press Enter');
     assert.equal(result.status, 'stale');
     assert.deepEqual(io.inputs, []);
@@ -79,7 +70,7 @@ test('stale target or changed page never reaches input', async () => {
   }
 });
 
-test('stable frames pass at Feishu latencies and at the 500 ms boundary', async () => {
+test('stable frames pass at typical capture times and at the 500 ms boundary', async () => {
   for (const ms of [254, 252, 264, 258, 263, 253, 500]) {
     const io = robot([a], ms);
     const result = await run(io, 'click 122 116');
@@ -92,7 +83,7 @@ test('stable frames pass at Feishu latencies and at the 500 ms boundary', async 
 
 test('a slow frame gets one retry, with the original target and preparation time checked', async () => {
   for (const changed of [false, true]) {
-    const io = robot([a, changed ? image(0, [10, 10, 20, 20]) : a], 260);
+    const io = robot([a, changed ? image(0, [10, 10, 32, 32]) : a], 260);
     io.prepare = () => io.sleep(io.count === 1 ? 241 : 0);
     const res = await run(io, 'click 18 18');
     assert.deepEqual(
@@ -156,6 +147,51 @@ test('blocked and interrupted steps retain their review images', async () => {
     }
     assert.deepEqual(saved, mode === 'timeout' ? [1, 2] : [1]);
   }
+});
+
+test('small changes are tolerated regardless of shape or planned action', async () => {
+  for (const updated of [image(0, [48, 73, 64, 9]), image(0, [74, 74, 12, 12]), image(0, [64, 64, 32, 32])]) {
+    for (const command of [
+      'click 80 80',
+      'click 80 80 || type text',
+      'doubleclick 80 80',
+      'drag 200 120 80 80',
+    ]) {
+      const io = robot([updated]);
+      const result = await run(io, command);
+      assert.equal(result.status, 'ok', command);
+      assert.deepEqual(
+        io.inputs,
+        parse(command, a).map((x) => x.op),
+      );
+    }
+  }
+});
+
+test('a substantial target change returns a fresh view immediately without dispatch', async () => {
+  const updated = image(0, [56, 56, 48, 48]);
+  for (const command of [
+    'click 80 80',
+    'click 80 80 || type text',
+    'doubleclick 80 80',
+    'drag 200 120 80 80',
+  ]) {
+    const io = robot([updated, other], 100);
+    const result = await run(io, command);
+    assert.equal(result.status, 'stale', command);
+    assert.deepEqual(io.inputs, []);
+    assert.equal(io.count, 1);
+    assert.equal(result.frames[0].data, updated.data);
+  }
+});
+
+test('a broad scene change still settles before a new decision', async () => {
+  const io = robot([other, a, a, a]);
+  const result = await run(io, 'click 80 80');
+  assert.equal(result.status, 'stale');
+  assert.ok(io.count > 1);
+  assert.equal(result.frames[0].data, a.data);
+  assert.deepEqual(io.inputs, []);
 });
 
 test('focus paint permitted but interrupted typing is never replayed', async () => {
@@ -247,106 +283,64 @@ test('idle returns a moving view within its budget and respects cancellation whi
   assert.deepEqual(io.inputs, []);
 });
 
-test('an unreviewed animated card still blocks browser inputs', async () => {
-  // A compact repaint touches four adjacent tiles, like the news page video.
-  const card = image(0, [62, 62, 36, 36]);
-  for (const command of ['click 240 180', 'scroll 80 80 down 320', 'press Enter']) {
-    const input = robot([card]);
-    const blocked = await run(input, command);
-    assert.equal(blocked.checks[0].reason, 'overlay');
-    assert.deepEqual(input.inputs, []);
-  }
-});
-
-test('a repeated standalone click can cross distant changes after one fresh model decision', async () => {
-  const point = [265, 184];
-  const command = 'click 265 184';
-  const panel = image(0, [10, 20, 156, 88]);
-  const strip = image(0, [0, 0, 320, 24]);
-  const spread = image();
-  for (const y of [0, 40, 80]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
-  for (const [current, reason] of [
-    [panel, 'overlay'],
-    [strip, 'global'],
-    [frame(spread), 'distributed'],
+test('the same broad visual change blocks all inputs even with legacy review flags', async () => {
+  for (const command of [
+    'click 240 180',
+    'doubleclick 240 180',
+    'rightclick 240 180',
+    'hover 240 180',
+    'drag 240 180 270 205',
+    'scroll 80 80 down 320',
+    'type Hello',
+    'press Enter',
+    'open https://example.org',
+    'back',
+    'click 240 180 || type hello',
   ]) {
-    const first = robot([current]);
-    const blocked = await run(first, command);
-    assert.equal(blocked.checks[0].reason, reason);
-    assert.equal(blocked.status, 'stale');
-    assert.deepEqual(first.inputs, []);
-    assert.deepEqual(blocked.reviewPoint, point);
-    // Change the kind of interruption as well as the pixels. A second
-    // global check must not block a reviewed overlay, or vice versa.
-    const next = robot([reason === 'overlay' ? image(0, [10, 20, 156, 135]) : panel]);
-    next.reviewPoint = blocked.reviewPoint;
-    const result = await execute(next, parse(command, a), blocked.frames[0]);
-    assert.equal(result.status, 'ok', reason);
-    assert.equal(result.checks[0].reviewed, true);
-    assert.deepEqual(next.inputs, ['click']);
-    assert.equal(result.reviewPoint, undefined);
-  }
-});
-
-test('a click review cannot move, expand to a batch or bypass target, identity or age checks', async () => {
-  const panel = image(0, [10, 20, 156, 88]);
-  const altered = image(0, [10, 20, 156, 88]);
-  altered.data.fill(255, (184 * 320 + 265) * 4, (184 * 320 + 266) * 4);
-  const heat = new Uint8Array(a.w * a.h);
-  heat[184 * a.w + 265] = 100;
-  const command = 'click 265 184';
-  for (const [input, current, latency = 0] of [
-    ['click 266 184', panel],
-    ['click 265 184 || press Enter', panel],
-    ['doubleclick 265 184', panel],
-    ['scroll 265 184 down 120', panel],
-    [command, altered],
-    [command, { ...panel, heat }],
-    [command, { ...panel, nav: 9 }],
-    [command, { ...panel, page: 'other' }],
-    [command, { ...panel, width: 319 }],
-    [command, panel, 501],
-  ]) {
-    const io = robot([current], latency);
-    io.reviewPoint = [265, 184];
-    const result = await execute(io, parse(input, a), { ...a, nav: 1, heat: new Uint8Array(heat) });
-    assert.deepEqual(io.inputs, [], input);
-    assert.ok(result.checks[0].reason, input);
-    if (latency) assert.equal(result.status, 'check_timeout');
-  }
-});
-
-test('a changed target or navigation during settlement cannot carry a click review forward', async () => {
-  const panel = image(0, [10, 20, 156, 88]);
-  for (const next of [image(0, [255, 170, 22, 25]), { ...panel, nav: 2 }]) {
-    const io = robot([{ ...panel, nav: 1 }, next, next, next, next]);
-    const result = await execute(io, parse('click 265 184', a), { ...a, nav: 1 });
-    assert.equal(result.status, 'stale');
-    assert.equal(result.reviewPoint, undefined);
-    assert.deepEqual(io.inputs, []);
-  }
-});
-
-test('a reviewed input still checks identity, global and distributed changes, and time', async () => {
-  const card = image(0, [62, 62, 36, 36]);
-  const spread = image(0, [62, 62, 36, 36]);
-  for (const y of [120, 160]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
-  for (const [current, reason, latency = 0] of [
-    [{ ...card, page: 'new' }, 'identity'],
-    [{ ...card, nav: 2 }, 'identity'],
-    [{ ...card, width: 319 }, 'identity'],
-    [other, 'global'],
-    [frame(spread), 'distributed'],
-    [card, 'slow', 501],
-  ]) {
-    const io = robot([current], latency);
+    const io = robot([other]);
     io.reviewed = true;
-    const result = await execute(io, parse('scroll 80 80 down 320', a), { ...a, nav: 1 });
-    if (reason !== 'identity') assert.equal(result.checks[0].overlay, true);
-    assert.equal(result.checks[0].reason, reason);
-    assert.equal(result.status, latency ? 'check_timeout' : 'stale');
+    io.reviewPoint = [240, 180];
+    const result = await run(io, command);
+    assert.equal(result.status, 'stale', command);
+    assert.equal(result.checks[0].reason, 'global');
     assert.deepEqual(io.inputs, []);
+    const fresh = robot([other]);
+    const accepted = await execute(fresh, parse(command, a), result.frames.at(-1));
+    assert.equal(accepted.status, 'ok', command);
   }
+});
+
+test('one threshold applies to point and scene changes, independent of input type', async () => {
+  // A 320 × 48 strip covers exactly one fifth of the screen.
+  for (const cmd of [
+    'click 220 150',
+    'press Enter',
+    'type hello',
+    'scroll 220 150 down 20',
+    'press ArrowRight || press ArrowUp',
+  ]) {
+    for (const height of [47, 48]) {
+      const io = robot([image(0, [0, 0, 320, height])]);
+      const result = await run(io, cmd);
+      assert.equal(result.status, height === 48 ? 'stale' : 'ok', cmd);
+      assert.equal(result.checks[0].reason, height === 48 ? 'global' : undefined, cmd);
+    }
+  }
+  // At the edge the horizontal extent is clipped to 80, making 16 columns exactly one fifth.
+  for (const width of [15, 16]) {
+    const io = robot([image(0, [24, 32, width, 96])]);
+    const result = await run(io, 'click 32 80');
+    assert.equal(result.checks[0].near, width / 80);
+    assert.equal(result.checks[0].reason, width === 16 ? 'target' : undefined);
+  }
+});
+
+test('a compact change under the scene threshold does not interrupt keyboard input', async () => {
+  const panel = image(0, [62, 92, 120, 40]);
+  const io = robot([a, panel, panel, panel, panel, panel]);
+  const result = await run(io, 'click 80 80 || type text || press Enter');
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(io.inputs, ['click', 'type', 'press']);
 });
 
 test('terminal decisions retain the full message without a new visual check', async () => {
@@ -365,39 +359,8 @@ test('terminal decisions retain the full message without a new visual check', as
   }
 });
 
-test('every input can proceed once after review', async () => {
-  const card = image(0, [62, 62, 36, 36]);
-  for (const command of [
-    'click 240 180',
-    'doubleclick 240 180',
-    'rightclick 240 180',
-    'hover 240 180',
-    'drag 240 180 270 205',
-    'scroll 80 80 down 320',
-    'type Hello',
-    'press Enter',
-    'open https://example.org',
-    'back',
-  ]) {
-    const io = robot([card]);
-    io.reviewed = true;
-    const result = await run(io, command);
-    assert.equal(result.status, 'ok', command);
-    assert.equal(result.checks[0].reviewed, true, command);
-    assert.equal(result.checks[0].overlay, true, command);
-    assert.deepEqual(io.inputs, [command.split(' ')[0]]);
-  }
-  const io = robot([card]);
-  io.reviewed = true;
-  const result = await run(io, 'scroll 80 80 down 320 || hover 240 180');
-  assert.equal(result.status, 'partial');
-  assert.equal(result.checks[1].reason, 'overlay');
-  assert.deepEqual(io.inputs, ['scroll']);
-});
-
 test('a third navigation key stops the batch and returns a fresh image without checking the tail', async () => {
-  const card = image(0, [62, 62, 36, 36]);
-  const io = robot([a, card, other, other, other], 100);
+  const io = robot([a, a, other, other, other], 100);
   io.send = async ({ args: [key] }) => io.inputs.push(key);
   const result = await run(io, 'press ArrowLeft || press ArrowDown || press ArrowRight || click 200 150');
   assert.equal(result.status, 'navigation_limit');
@@ -407,7 +370,7 @@ test('a third navigation key stops the batch and returns a fresh image without c
     result.checks.map((c) => c.frame),
     [1, 2],
   );
-  assert.equal(result.checks[1].identityOnly, true);
+  assert.equal(result.checks[1].global, 0);
   assert.equal(result.frames.length, 1);
   assert.equal(result.frames[0].data, other.data);
   assert.deepEqual(
@@ -434,26 +397,23 @@ test('navigation keys share a limit and a different input starts a new sequence'
   );
   assert.equal(result.status, 'navigation_limit');
   assert.deepEqual(io.inputs, ['press', 'press', 'click', 'press', 'press']);
-  assert.deepEqual(
-    result.checks.map((c) => Boolean(c.identityOnly)),
-    [false, true, false, false, true],
-  );
+  assert.ok(result.checks.every((c) => c.global === 0));
 });
 
 test('the first navigation key still checks pixels, including after a click', async () => {
-  const card = image(0, [62, 62, 36, 36]);
+  const card = other;
   const sequence = 'press ArrowLeft || press ArrowDown || press ArrowRight';
   const first = robot([card]);
   assert.equal((await run(first, sequence)).status, 'stale');
   assert.deepEqual(first.inputs, []);
   const afterClick = robot([a, card, card, card]);
   const result = await run(afterClick, 'click 240 180 || ' + sequence);
-  assert.equal(result.checks[1].reason, 'overlay');
+  assert.equal(result.checks[1].reason, 'global');
   assert.deepEqual(afterClick.inputs, ['click']);
 });
 
-test('leaving a navigation sequence checks against the model image even if the redraw settled', async () => {
-  const card = image(0, [62, 62, 36, 36]);
+test('a second navigation key gets the same checks as the first regardless of the tail', async () => {
+  const card = other;
   for (const tail of [
     'press Enter',
     'press Space',
@@ -468,8 +428,8 @@ test('leaving a navigation sequence checks against the model image even if the r
     const io = robot([a, card, card, card, card]);
     const result = await run(io, 'press ArrowLeft || press ArrowDown || ' + tail);
     assert.equal(result.status, 'partial', tail);
-    assert.equal(result.checks[2]?.reason, 'overlay', tail);
-    assert.deepEqual(io.inputs, ['press', 'press']);
+    assert.equal(result.checks[1]?.reason, 'global', tail);
+    assert.deepEqual(io.inputs, ['press']);
   }
 });
 
@@ -515,8 +475,8 @@ test('later navigation keys stop on a slow check or takeover', async () => {
   assert.deepEqual(taken.inputs, ['press']);
 });
 
-test('a small target update during the batch prevents the second click', async () => {
-  const io = robot([a, image(0, [100, 100, 16, 16])]);
+test('a substantial target update during the batch prevents the second click', async () => {
+  const io = robot([a, image(0, [84, 84, 48, 48])]);
   const response = await run(io, 'click 25 25 || click 108 108');
   assert.equal(response.status, 'partial');
   assert.deepEqual(io.inputs, ['click']);
@@ -530,15 +490,12 @@ test('a scroll automatically returns the settled viewport', async () => {
   assert.equal(io.count, 4);
 });
 
-test('only same-direction scrolls can continue after the content changed', async () => {
-  for (const [direction, expected] of [
-    ['down', 'ok'],
-    ['up', 'partial'],
-  ]) {
-    const io = robot([a, other, other, other, other, other, other, other]);
+test('a scene change stops repeated scrolling in either direction', async () => {
+  for (const direction of ['down', 'up']) {
+    const io = robot([a, other, other, other, other]);
     const result = await run(io, 'scroll 40 70 down 300 || scroll 40 70 ' + direction + ' 200');
-    assert.equal(result.status, expected);
-    assert.deepEqual(io.inputs, direction === 'down' ? ['scroll', 'scroll'] : ['scroll']);
+    assert.equal(result.status, 'partial');
+    assert.deepEqual(io.inputs, ['scroll']);
   }
 });
 
@@ -546,7 +503,7 @@ test('local animation or a learned hot pixel can receive a wheel event at the re
   const heat = new Uint8Array(a.w * a.h);
   heat[60 * a.w + 60] = 100;
   for (const [base, current] of [
-    [a, image(0, [44, 44, 32, 32])],
+    [a, image(0, [36, 36, 48, 48])],
     [
       { ...a, heat },
       { ...a, heat },
@@ -562,35 +519,35 @@ test('local animation or a learned hot pixel can receive a wheel event at the re
     assert.deepEqual(result.frames.at(-1).pointer, [60, 60]);
     assert.equal(result.frames.at(-1).data, current.data);
     const click = robot([current]);
-    assert.equal((await execute(click, parse('click 60 60', base), base)).checks[0].reason, 'target');
-    assert.deepEqual(click.inputs, []);
+    const moved = current.data !== base.data;
+    assert.equal(
+      (await execute(click, parse('click 60 60', base), base)).checks[0].reason,
+      moved ? 'target' : undefined,
+    );
+    assert.deepEqual(click.inputs, moved ? [] : ['click']);
   }
 });
 
-test('wheel gestures cannot bypass identity, overlay, global, distributed or timing checks', async () => {
-  // Sixteen small changes below 4% total must not use the stable-target
-  // exception when there was no local target check for the wheel gesture.
-  const spread = image();
-  for (const y of [0, 40]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
+test('wheel and keyboard inputs keep identity, broad scene and timing checks', async () => {
   for (const [current, reason, latency = 0] of [
     [{ ...a, page: 'new' }, 'identity'],
     [{ ...a, nav: 2 }, 'identity'],
     [{ ...a, width: 319 }, 'identity'],
-    [image(0, [62, 62, 36, 36]), 'overlay'],
-    [image(0, [0, 0, 320, 22]), 'global'],
-    [frame(spread), 'distributed'],
+    [image(0, [0, 0, 320, 48]), 'global'],
     [a, 'slow', 501],
   ]) {
-    const io = robot([current], latency);
-    const result = await execute(io, parse('scroll 80 80 up 240', a), { ...a, nav: 1 });
-    assert.equal(result.checks[0].reason, reason);
-    assert.equal(result.status, latency ? 'check_timeout' : 'stale');
-    assert.deepEqual(io.inputs, []);
+    for (const cmd of ['scroll 80 80 up 240', 'type search', 'press Enter']) {
+      const io = robot([current], latency);
+      const result = await execute(io, parse(cmd, a), { ...a, nav: 1 });
+      assert.equal(result.checks[0].reason, reason, cmd);
+      assert.equal(result.status, latency ? 'check_timeout' : 'stale');
+      assert.deepEqual(io.inputs, []);
+    }
   }
 });
 
-test('mixed batches exclude only wheel points, both at the first input and later', async () => {
-  const animated = image(0, [44, 44, 32, 32]);
+test('wheel and keyboard steps preserve pointer target checks at entry and before dispatch', async () => {
+  const animated = image(0, [36, 36, 48, 48]);
   for (const op of [
     'click 60 60',
     'hover 60 60',
@@ -599,10 +556,15 @@ test('mixed batches exclude only wheel points, both at the first input and later
     'drag 60 60 240 180',
     'drag 240 180 60 60',
   ]) {
-    const io = robot([animated]);
-    const result = await run(io, 'scroll 60 60 down 420 || ' + op);
-    assert.equal(result.checks[0].reason, 'target');
-    assert.deepEqual(io.inputs, []);
+    for (const first of ['scroll 60 60 down 420', 'press Escape', 'type search']) {
+      const plan = first + ' || ' + op;
+      const entry = robot([animated]);
+      assert.equal((await run(entry, plan)).checks[0].reason, 'target', plan);
+      assert.deepEqual(entry.inputs, []);
+      const later = robot([a, animated]);
+      assert.equal((await run(later, plan)).status, 'partial', plan);
+      assert.deepEqual(later.inputs, [first.split(' ')[0]]);
+    }
   }
   for (const plan of ['click 240 180 || scroll 60 60 down 420', 'scroll 60 60 down 420 || click 240 180']) {
     const io = robot([animated]);
@@ -612,7 +574,34 @@ test('mixed batches exclude only wheel points, both at the first input and later
       parse(plan, a).map((action) => action.op),
     );
   }
-  const io = robot([a, animated]);
-  assert.equal((await run(io, 'scroll 60 60 down 420 || click 60 60')).status, 'partial');
-  assert.deepEqual(io.inputs, ['scroll']);
+});
+
+test('rotating placeholder text after select-all and new text before a key do not interrupt editing', async () => {
+  const field = { ...image(), motion: { coverage: 0.001 } };
+  const placeholder = { ...image(0, [149, 112, 22, 16]), motion: field.motion };
+  const typed = image(0, [135, 112, 60, 16]);
+  for (const key of ['Enter', 'Tab', 'ArrowRight']) {
+    const io = robot([field, field, placeholder, typed, typed, typed, typed]);
+    const cmd = 'click 160 120 || press ControlOrMeta+A || type search || press ' + key;
+    const result = await execute(io, parse(cmd, field), field);
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(io.inputs, ['click', 'press', 'type', 'press']);
+    assert.ok(result.checks.slice(2).every((d) => d.global > 0 && d.near === 0));
+  }
+});
+
+test('only actual changes under an explicit point affect local validation', async () => {
+  const heat = new Uint8Array(a.w * a.h);
+  heat[100 * a.w + 140] = 100;
+  const field = { ...a, heat, motion: { coverage: 1 / heat.length } };
+  const moving = { ...image(0, [110, 80, 60, 40]), heat };
+  for (const next of [field, moving]) {
+    for (const cmd of ['type search', 'press ControlOrMeta+A', 'press Enter', 'click 140 100']) {
+      const io = robot([next]);
+      const result = await execute(io, parse(cmd, field), field);
+      const blocked = cmd.startsWith('click') && next === moving;
+      assert.equal(result.checks[0].reason, blocked ? 'target' : undefined, cmd);
+      assert.deepEqual(io.inputs, blocked ? [] : [cmd.split(' ')[0]]);
+    }
+  }
 });

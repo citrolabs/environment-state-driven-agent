@@ -177,10 +177,10 @@ Le modèle peut réévaluer la situation sans répéter le clic. Il renvoie `don
 
 - **Identité de la page.** Un changement de page, d’onglet ou de zone visible peut invalider une décision en cours. Les tours annulés ne figurent pas dans la conversation.
 - **Mouvement.** La comparaison locale des images permet de repérer les mouvements récurrents, par exemple une vidéo. Avant d’envoyer une action, le pilote vérifie la page active et les pixels autour de la cible du clic.
-- **Coordonnées.** Un curseur rose accompagné de ses coordonnées sert de repère sur chaque image envoyée au modèle. ESDA redimensionne une copie de la capture, puis convertit les coordonnées choisies par le modèle à l’échelle de la zone visible d’origine.
+- **Coordonnées.** Un curseur rose et quatre croix cyan servent de repères sur chaque image envoyée au modèle. Chaque croix indique les coordonnées de son centre. ESDA redimensionne une copie de la capture, puis convertit les coordonnées choisies par le modèle à l’échelle de la zone visible d’origine.
 - **Historique.** Le texte des tours acceptés reste dans la conversation. Au bout de 25 tours acceptés, ESDA retire les images des 15 plus anciens. La requête suivante contient les 10 derniers groupes d’images et l’observation actuelle.
 
-Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-déposer, la saisie de texte et la sélection des captures intermédiaires pendant le défilement. Un emplacement est prévu pour un futur pilote [Chrome](src/environments/chrome/README.md).
+Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-déposer, la saisie de texte et les vérifications effectuées avant chaque action. Un emplacement est prévu pour un futur pilote [Chrome](src/environments/chrome/README.md).
 
 ## Entre deux captures d’écran
 

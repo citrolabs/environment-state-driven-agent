@@ -177,10 +177,10 @@ El modelo puede reevaluar la situación sin repetir el clic. Devuelve `done` con
 
 - **Identidad de la página.** Una navegación, un cambio de pestaña o un cambio en el área visible pueden invalidar una decisión en curso. Los turnos cancelados quedan fuera de la conversación.
 - **Movimiento.** ESDA compara fotogramas localmente para detectar movimientos recurrentes, como los de un vídeo. Antes de enviar una acción, el controlador comprueba la página activa y los píxeles alrededor del punto de clic.
-- **Coordenadas.** Cada imagen enviada al modelo incluye un cursor rosa y sus coordenadas como referencia. ESDA ajusta el tamaño de una copia y convierte las coordenadas elegidas por el modelo a las del área visible original.
+- **Coordenadas.** Un cursor rosa y cuatro cruces de color cian sirven de referencia en cada imagen enviada al modelo. Cada cruz indica las coordenadas de su centro. ESDA ajusta el tamaño de una copia y convierte las coordenadas elegidas por el modelo a las del área visible original.
 - **Historial.** Se conserva el texto de los turnos aceptados. Al llegar a 25 turnos aceptados, se retiran las imágenes de los 15 más antiguos. La siguiente solicitud incluye los últimos 10 grupos de imágenes y la observación actual.
 
-La [guía de acciones](docs/actions.md) explica cómo desplazarse, arrastrar e introducir texto y cómo el adaptador selecciona capturas intermedias al desplazarse. El controlador de [Chrome](src/environments/chrome/README.md) está previsto para una versión futura.
+La [guía de acciones](docs/actions.md) explica cómo desplazarse, arrastrar e introducir texto y qué comprueba el adaptador antes de ejecutar cada acción. El controlador de [Chrome](src/environments/chrome/README.md) está previsto para una versión futura.
 
 ## ¿Qué ocurre entre dos capturas de pantalla?
 

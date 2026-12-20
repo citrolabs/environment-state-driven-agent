@@ -43,31 +43,36 @@ Use DEEPSEEK_API_KEY or OPENAI_API_KEY, then the local apiKey, then the hidden p
 const string = { type: 'string' },
   flag = { type: 'boolean' };
 async function main() {
-  const { values: v, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      config: string,
-      provider: string,
-      model: string,
-      api: string,
-      'base-url': string,
-      'inline-images': flag,
-      browser: string,
-      url: string,
-      rounds: string,
-      single: flag,
-      'no-watch': flag,
-      'no-motion': flag,
-      keep: flag,
-      replay: flag,
-      resume: string,
-      directory: string,
-      verified: flag,
-      help: { ...flag, short: 'h' },
-    },
-  });
+  const options = {
+    config: string,
+    provider: string,
+    model: string,
+    api: string,
+    'base-url': string,
+    'inline-images': flag,
+    browser: string,
+    url: string,
+    rounds: string,
+    single: flag,
+    'no-watch': flag,
+    'no-motion': flag,
+    keep: flag,
+    replay: flag,
+    resume: string,
+    directory: string,
+    verified: flag,
+    help: { ...flag, short: 'h' },
+  };
+  // A pasted command can place flags inside the quoted task. Never turn
+  // task text into options or echo it in an argument parser error.
+  const optionHint = 'Put ESDA options outside the task quotes. Try esda --keep --replay "Task"';
+  const startsWithOption = (text) => Object.hasOwn(options, /^--([\w-]+)(?=\s|=|$)/.exec(text)?.[1]);
+  const args = process.argv.slice(2);
+  if (args.some((arg) => /^--[\w-]+\s/.test(arg) && startsWithOption(arg))) throw Error(optionHint);
+  const { values: v, positionals } = parseArgs({ args, allowPositionals: true, options });
   const goal = positionals.join(' ').trim();
   if (v.help || (!goal && !v.resume)) return console.log(help);
+  if (startsWithOption(goal)) throw Error(optionHint);
   const doctor = goal === 'doctor';
   if (doctor && v.resume) throw Error('Doctor cannot resume a task. Remove --resume to check setup.');
   const { checkBrowser, runBrowser } = await loadBrowser(doctor);

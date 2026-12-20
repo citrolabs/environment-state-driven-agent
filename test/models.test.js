@@ -5,6 +5,7 @@ import { deepseek } from '../src/models/deepseek.js';
 import { runAgent } from '../src/core/loop.js';
 import { browserEnvironment } from '../src/browser/environment.js';
 import { screenshot } from './support.js';
+import { parse } from '../src/browser/dsl.js';
 
 const frame = { id: 3, width: 48, height: 32, webp: Buffer.from('current') };
 const observation = {
@@ -326,12 +327,75 @@ test('both providers receive the same timing policy with idle as the only way to
       const prompt = body.instructions ?? body.messages[0].content;
       assert.equal(prompt, instructions);
       assert.match(prompt, /fresh view after each batch/);
+      assert.match(prompt, /four cyan crosshairs.*x,y.*center/i);
+      assert.match(prompt, /references only.*never click/i);
       assert.match(prompt, /idle alone with no arguments/);
       assert.match(prompt, /Never append idle/i);
+      assert.match(prompt, /already focused.*without another click/i);
+      assert.match(prompt, /placeholder.*entered value/i);
       assert.doesNotMatch(prompt, /\bwait\b|\bscreenshot\b|milliseconds/i);
       assert.equal(prompt.includes('Combine predictable steps'), !single);
       if (!single) assert.match(prompt, /End the batch after Tab, Shift\+Tab, Enter or rightclick/);
       assert.match(prompt, /irreversible actions/);
+      assert.match(prompt, /one line/i);
+      assert.match(prompt, /rejected.*first required action/i);
+      assert.match(prompt, /never separate actions with newlines/i);
+      assert.match(prompt, /each block.*separate reply/i);
+      assert.match(prompt, /only.*type.*done.*ask.*line breaks/i);
+      const examples = [...prompt.matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+      assert.ok(examples.includes('open https://example.com/'));
+      assert.ok(examples.includes('idle'));
+      assert.equal(
+        examples.some((e) => e.includes(' || ')),
+        !single,
+      );
+      for (const example of examples) {
+        const plan = parse(example, { width: 1280, height: 720 }, single ? 1 : 8);
+        if (example.includes('\n')) {
+          assert.equal(plan.length, 1);
+          assert.ok(['type', 'ask', 'done'].includes(plan[0].op));
+        }
+      }
     }
+  }
+});
+
+test('the latest user message carries a safe command example without changing the system prompt', async () => {
+  for (const api of ['deepseek', 'responses', 'chat']) {
+    const requests = [];
+    const responses = ['click 15 10 || press PRIVATE', 'open invalid-url', 'done checked'];
+    const options = {
+      apiKey: 'fake',
+      fetch: async (_url, { body }) => {
+        const text = responses[requests.length];
+        requests.push(JSON.parse(body));
+        return Response.json(
+          api === 'responses'
+            ? { ...good, output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+            : { ...chat, choices: [{ message: { content: text }, finish_reason: 'stop' }] },
+        );
+      },
+    };
+    const model = api === 'deepseek' ? deepseek({ ...options, files: false }) : openai({ ...options, api });
+    const environment = browserEnvironment({
+      async call(op, { plan }) {
+        if (op !== 'execute') return { frames: [screenshot(1)] };
+        assert.equal(plan[0].op, 'done');
+        return { status: 'done', message: 'checked', steps: [] };
+      },
+    });
+    const result = await runAgent({ goal: 'Visit a page', environment, model, rounds: 3 });
+    assert.equal(result.inputs, 0);
+    assert.equal(result.status, 'done');
+    for (const request of requests) {
+      assert.equal(request.instructions ?? request.messages[0].content, environment.instructions);
+      assert.doesNotMatch(JSON.stringify(request), /PRIVATE|invalid-url/);
+    }
+    const last = (i) => (requests[i].input ?? requests[i].messages).at(-1).content[0].text;
+    assert.match(last(1), /No part.*Step 2\..*press key[\s\S]*```text\npress Enter\n```/);
+    assert.match(
+      last(2),
+      /Step 1\..*open url[\s\S]*```text\nopen https:\/\/example.com\/\n```\nReturn exactly one action\./,
+    );
   }
 });

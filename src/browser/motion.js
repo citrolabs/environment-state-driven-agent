@@ -19,7 +19,6 @@ export class MotionDetector {
       this.scores = decode(saved.scores);
       this.cells = new Map(saved.cells);
       this.still = saved.still;
-      this.focus = saved.focus;
       this.skip = saved.skip;
     }
   }
@@ -31,26 +30,14 @@ export class MotionDetector {
       scores: encode(this.scores),
       cells: [...this.cells],
       still: this.still,
-      focus: this.focus,
       skip: this.skip,
     };
   }
 
-  dispatched({ op, args }) {
-    // Even a tiny input can replace content under a previously quiet pixel.
-    // Never count the first post-input delta as evidence of recurring motion.
+  dispatched({ op }) {
+    // Never learn a change caused by our own input as recurring motion.
     this.skip = true;
-    if (
-      ['scroll', 'open', 'back'].includes(op) ||
-      (op === 'press' && /^(PageUp|PageDown|Home|End|Space|ArrowUp|ArrowDown)$/.test(args[0]))
-    ) {
-      this.previous = undefined;
-      this.focus = undefined;
-    } else if (op === 'click' || op === 'doubleclick') {
-      this.focus = args.slice(0, 2);
-    } else if (op === 'press' ? ['Tab', 'Shift+Tab', 'Enter'].includes(args[0]) : op !== 'type') {
-      this.focus = undefined;
-    }
+    if (['scroll', 'open', 'back'].includes(op)) this.previous = undefined;
   }
 
   observe(image, now) {
@@ -68,7 +55,6 @@ export class MotionDetector {
     if (reset) {
       this.cells = new Map();
       this.scores = new Uint8Array(size);
-      this.focus = undefined;
     }
     const dt = reset ? 0 : now - prev.time;
     const learn = !reset && !this.skip;
@@ -97,13 +83,11 @@ export class MotionDetector {
       }
     }
 
-    // A carousel may switch only every few seconds. Count a new event only
-    // after an observed quiet gap, never once per sample of a single fade.
+    // Count separated bursts of motion independently of the sample rate.
     const recurring = new Uint8Array(counts.length);
     for (let i = 0; i < counts.length; i++) {
-      // A static foreground may cover previously moving video. Require at
-      // least two quiet observations before retiring the fast pixel scores.
-      // Intermittent carousels have independent evidence across transitions.
+      // Retire fast motion after two quiet samples. Intermittent motion
+      // still has evidence from independent transitions.
       this.still[i] = !learn || changed[i] ? 0 : Math.min(separateMs, this.still[i] + Math.min(dt, 250));
       let cell = this.cells.get(i);
       if (cell && now - cell.last > windowMs) {

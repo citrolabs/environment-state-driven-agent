@@ -40,6 +40,34 @@ const syntax = {
 export const commands = Object.entries(syntax)
   .map(([verb, args]) => (verb + ' ' + args).trim())
   .join(', ');
+// Examples are shared by the prompt and the parser. Use sample values only,
+// never the rejected text, which can contain private data or credentials.
+export const exampleBlock = (text) => '```text\n' + text + '\n```';
+export function example(op, { width = 320, height = 240 } = {}) {
+  const point = Math.min(120, width - 1) + ' ' + Math.min(80, height - 1);
+  switch (op) {
+    case 'open':
+      return 'open https://example.com/';
+    case 'press':
+      return 'press Enter';
+    case 'type':
+      return 'type "travel notes"';
+    case 'scroll':
+      return 'scroll ' + point + ' down 350';
+    case 'drag':
+      return 'drag ' + point + ' ' + Math.min(240, width - 1) + ' ' + Math.min(160, height - 1);
+    case 'done':
+      return 'done The heading reads Example Domain.';
+    case 'ask':
+      return 'ask Please sign in to continue.';
+    case 'idle':
+    case 'back':
+      return op;
+    default:
+      return op + ' ' + point;
+  }
+}
+
 const pointer = new Set(['click', 'doubleclick', 'rightclick', 'hover', 'drag', 'scroll']);
 export const isInput = ({ op }) => !['idle', 'done', 'ask'].includes(op);
 export const isNavigationKey = (action) => action?.op === 'press' && navigationKeys.includes(action.args[0]);
@@ -80,6 +108,18 @@ function split(line) {
 const retired = new Set(['wait', 'screenshot']);
 const idleHint =
   'The browser sends updates automatically. Return idle alone with no arguments only when no input is needed.';
+function guidance(part, viewport) {
+  const name = /^[a-z]+/i.exec(part.trimStart())?.[0].toLowerCase();
+  const op = retired.has(name) ? 'idle' : Object.hasOwn(syntax, name) ? name : 'click';
+  const form = (op + ' ' + syntax[op]).trim();
+  return (
+    'Use ' +
+    form +
+    '. Example format only. Choose values from the task and current view.\n' +
+    exampleBlock(example(op, viewport))
+  );
+}
+
 const terminal = /^(done|ask)(?: +|\n|$)/;
 const prose = /^type[ \n]/;
 function body(raw, final, multiline) {
@@ -120,28 +160,28 @@ function action(part, { width, height }) {
     return { op: 'type', args: [body(part.slice(5), false, true)] };
   requirePlan(
     !/[\x00-\x1f\x7f\u2028\u2029]/.test(part),
-    'Separate actions with ||. Only type, done and ask may span lines.',
+    'Keep actions on one line. Separate them with ||. Line breaks belong only inside type, done or ask text.',
   );
-  const [, op, raw = ''] = /^([a-z]+)(?: +(.+))?$/u.exec(part.trim()) ?? [];
+  const [, op, raw = ''] = /^([a-z]+)(?: +(.+))?$/u.exec(prose.test(part) ? part : part.trim()) ?? [];
   requirePlan(!retired.has(op) && !(op === 'idle' && raw), idleHint);
-  requirePlan(Object.hasOwn(syntax, op), 'Use a supported lowercase command such as click x y.');
+  requirePlan(Object.hasOwn(syntax, op), 'Unknown command. Choose a lowercase verb from the command list.');
   if (op === 'type') return { op, args: [body(raw, false, false)] };
   if (op === 'open') return { op, args: [address(raw)] };
   if (op === 'press') {
     const key = ['Cmd+A', 'Ctrl+A'].includes(raw) ? 'ControlOrMeta+A' : raw;
-    requirePlan(keys.has(key), 'Use press with one of ' + [...keys].join(', ') + '.');
+    requirePlan(keys.has(key), 'Unsupported key. Choose one of ' + [...keys].join(', ') + '.');
     return { op, args: [key] };
   }
   const tokens = raw ? raw.split(/ +/) : [];
   const expected = syntax[op] ? syntax[op].split(' ').length : 0;
-  const hint = 'Expected ' + (op + ' ' + syntax[op]).trim() + '.';
+  const hint = 'Expected ' + expected + ' argument(s).';
   requirePlan(tokens.length === expected, hint);
   const args = tokens.map((s, i) => {
     if (op === 'scroll' && i === 2) {
-      requirePlan(s === 'down' || s === 'up', 'Use scroll x y down 300 or scroll x y up 300.');
+      requirePlan(s === 'down' || s === 'up', 'Scroll direction must be up or down.');
       return s;
     }
-    requirePlan(/^\d+$/.test(s), hint + ' Use unsigned integers.');
+    requirePlan(/^\d+$/.test(s), 'Coordinates and distances must be unsigned integers.');
     return Number(s);
   });
   if (op === 'scroll') requirePlan(args[3] >= 1 && args[3] <= 3000, 'Scroll distance must be 1–3000.');
@@ -151,28 +191,65 @@ function action(part, { width, height }) {
   return { op, args };
 }
 
-export function parse(reply, viewport, limit = 8) {
-  requirePlan(typeof reply === 'string' && reply.trim(), 'Return a command.');
-  const text = reply.replace(/\r\n/g, '\n');
-  const line = text.replace(/\n$/, '').trimStart();
-  requirePlan([...text].length <= 4096, 'Use at most 4096 characters. Split long drafts into sections.');
-  const parts = terminal.test(line) ? [line] : split(line);
+// Strip one complete transport wrapper. Never select a command out of prose
+// or concatenate two example blocks into an executable proposal.
+function unwrap(text, viewport) {
+  if (!text.startsWith('```')) return text;
+  const match = /^```(?:text|txt|plaintext|dsl)?[ \t]*\n([\s\S]*?)\n```\s*$/i.exec(text);
+  if (!match || /^[ \t]*```/m.test(match[1]))
+    throw new InvalidPlan('Return one reply without labels or code fences. ' + guidance('', viewport));
+  return match[1].trimStart();
+}
+
+// Newlines are never the advertised separator. Recover only complete command
+// lines. An unquoted text body can itself contain lines that look like actions.
+function batch(text) {
+  const line = text.replace(/\n$/, '');
+  if (terminal.test(line)) return [line];
+  if (line.includes('\n')) {
+    const rows = line
+      .split('\n')
+      .map((row) => row.trimStart())
+      .filter(Boolean);
+    const explicit = rows.every((row, i) => {
+      if (/^type +"(?:[^"\\]|\\.)*" *$/u.test(row)) return true;
+      const name = /^[a-z]+(?= |$)/.exec(row)?.[0];
+      return (
+        Object.hasOwn(syntax, name) &&
+        !row.includes('||') &&
+        !terminal.test(row) &&
+        (name !== 'type' || i === rows.length - 1)
+      );
+    });
+    if (explicit && rows.length) return rows;
+  }
+  const parts = split(line);
   if (text.endsWith('\n') && prose.test(parts.at(-1)) && parts.at(-1).includes('\n'))
     parts[parts.length - 1] += '\n';
-  requirePlan(parts.length <= limit, 'Return at most ' + limit + ' action(s).');
+  return parts;
+}
+
+export function parse(reply, viewport, limit = 8) {
+  if (typeof reply !== 'string' || !reply.trim())
+    throw new InvalidPlan('Empty reply. ' + guidance('', viewport));
+  const text = reply.replace(/\r\n/g, '\n');
+  if ([...text].length > 4096)
+    throw new InvalidPlan(
+      'Use at most 4096 characters. Split long drafts into sections. ' + guidance(text, viewport),
+    );
+  const parts = batch(unwrap(text.trimStart(), viewport));
+  if (parts.length > limit)
+    throw new InvalidPlan('Return at most ' + limit + ' action(s). ' + guidance(parts[0], viewport));
   return parts.map((part, i) => {
     try {
       const a = action(part, viewport);
       if (a.op === 'idle') requirePlan(parts.length === 1, idleHint);
       if (['open', 'back', 'done', 'ask'].includes(a.op))
-        requirePlan(
-          parts.length === 1,
-          'Return ' + a.op + ' alone. The browser supplies the next view automatically.',
-        );
+        requirePlan(parts.length === 1, 'Return ' + a.op + ' alone.');
       return a;
     } catch (error) {
       if (!(error instanceof InvalidPlan)) throw error;
-      throw new InvalidPlan('Step ' + (i + 1) + '. ' + error.message);
+      throw new InvalidPlan('Step ' + (i + 1) + '. ' + error.message + ' ' + guidance(part, viewport));
     }
   });
 }

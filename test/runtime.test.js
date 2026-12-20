@@ -77,6 +77,45 @@ test('replay escapes untrusted text and a resume restores exact observations wit
   await assert.rejects(runBrowser({ ...opts, model, resume: first.id }), /finished/);
 });
 
+test('a successful model response cannot hide a missing execution receipt in replay', async (t) => {
+  for (const intent of [false, true]) {
+    const opts = options(t);
+    let replay;
+    await assert.rejects(
+      runBrowser({
+        ...opts,
+        model: async () => ({ text: 'back' }),
+        onEvent: (event) => {
+          if (event.replay) replay = event.replay;
+        },
+        driver(config) {
+          const driver = opts.driver(config);
+          return {
+            async call(op, args) {
+              if (op !== 'execute') return driver.call(op, args);
+              if (intent)
+                appendFileSync(
+                  config.journal,
+                  JSON.stringify({
+                    state: 'sending',
+                    request: args.request,
+                    step: 1,
+                    op: 'back',
+                  }) + '\n',
+                );
+              throw Error('private driver error');
+            },
+          };
+        },
+      }),
+      /private driver error/,
+    );
+    const html = readFileSync(replay, 'utf8');
+    assert.match(html, intent ? /<strong>unconfirmed<\/strong>/ : /<strong>interrupted<\/strong>/);
+    assert.doesNotMatch(html, /private driver error|<strong>ok<\/strong>/);
+  }
+});
+
 test('unknown dispatch requires verification before normal resume, even without a replay', async (t) => {
   const opts = { ...options(t), replay: false, model: async () => ({ text: 'ask Sign in' }) };
   const task = await runBrowser(opts);
@@ -115,6 +154,18 @@ test('a corrupt recovery manifest cannot expose task text or open a browser', as
   writeFileSync(join(dir, 'resume', 'context.json'), 'Private user text, truncated');
   await assert.rejects(runBrowser({ ...opts, resume: task.id }), /^Error: Invalid session manifest\.$/);
   assert.equal(existsSync(join(dir, 'lock')), false);
+  assert.deepEqual(opts.calls, ['start', 'execute', 'pause']);
+});
+
+test('malformed source tab identities cannot reach a resumed driver', async (t) => {
+  const opts = { ...options(t), model: async () => ({ text: 'ask Pause' }) };
+  const task = await runBrowser(opts);
+  const file = join(opts.directory, task.id, 'resume', 'context.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  for (const tabTrail of ['p1', [null], [{ label: 'p1' }], [{ label: 'p1', targetId: '' }]]) {
+    writeFileSync(file, JSON.stringify({ ...saved, tabTrail }));
+    await assert.rejects(runBrowser({ ...opts, resume: task.id }), /^Error: Invalid session manifest\.$/);
+  }
   assert.deepEqual(opts.calls, ['start', 'execute', 'pause']);
 });
 

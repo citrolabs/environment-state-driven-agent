@@ -73,7 +73,7 @@ export interface Receipt<O extends Observation> {
 export interface Environment<O extends Observation = Observation, A extends Action = Action> {
   instructions: string;
   /** The core calls this method for the initial state or when a fresh snapshot is needed. */
-  observe(context: Context & { start?: boolean; resume?: boolean }): Promise<O>;
+  observe(context: Context & { start?: boolean; resume?: boolean; correction?: boolean }): Promise<O>;
   /** Signal a state change during inference without waiting for a model action. */
   watch?(
     context: Context & { observation: O; ended: AbortSignal; invalidate(): void },
@@ -130,8 +130,6 @@ export interface NativeFrame {
 export interface BrowserObservation extends Observation {
   frames: ModelFrame[];
   anchor: NativeFrame;
-  reviewed?: boolean;
-  reviewPoint?: [number, number];
   /** Consecutive unchanged idle turns before this decision. */
   idleStreak?: number;
 }
@@ -145,17 +143,15 @@ export interface DriverResult {
   pointer?: [number, number];
   checks?: Array<{ reason?: string }>;
   changed?: boolean;
-  /** Native coordinates eligible for one fresh, matching click proposal. */
-  reviewPoint?: [number, number];
   message?: string;
   sequence?: number;
 }
 export interface DriverContext extends Context {
+  /** Refresh after rejection of a proposal that dispatched no input. */
+  correction?: boolean;
   anchor?: NativeFrame;
   plan?: BrowserAction[];
   pointer?: [number, number];
-  reviewed?: boolean;
-  reviewPoint?: [number, number];
   /** Consecutive unchanged idle turns before this decision. */
   idleStreak?: number;
   keep?: boolean;

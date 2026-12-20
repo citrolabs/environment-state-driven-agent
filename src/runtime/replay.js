@@ -32,8 +32,16 @@ function timing({ ms: total, network: n = {} }) {
 }
 
 function section(round, data, dir) {
-  const { request, response = {}, execute = {}, invalid, reply } = data;
-  const status = execute.status ?? (invalid ? 'invalid' : (response.status ?? 'interrupted'));
+  const { request, response = {}, execute = {}, invalid, reply, dispatch } = data;
+  // A completed model call says nothing about the subsequent input.
+  const incomplete = dispatch?.state === 'sending' ? 'unconfirmed' : 'interrupted';
+  const fallback = response.status && response.status !== 'ok' ? response.status : incomplete;
+  const status = execute.status ?? (invalid ? 'invalid' : fallback);
+  const detail = {
+    unconfirmed: 'No receipt for step ' + dispatch?.step + '. Check the page before resuming.',
+    interrupted: 'Execution did not return a result.',
+    back_unavailable: 'Skipped back. No previous history entry or verified source tab.',
+  }[status];
   const images = request.frames.map(({ id, width, height }) => {
     const file = `${id}.model.webp`;
     if (!existsSync(join(dir, file))) return '<p>Model input image unavailable</p>';
@@ -58,7 +66,7 @@ function section(round, data, dir) {
     <div class="detail">
       <div class="time">${timing(response)}</div>
       <pre>${escape(reply?.text ?? 'No accepted response')}</pre>
-      <p>${escape(invalid?.reason ?? (execute.steps ?? []).join(' → '))}</p>
+      <p>${escape(invalid?.reason ?? detail ?? (execute.steps ?? []).join(' → '))}</p>
       ${details}
     </div>
   </article>`;
@@ -93,6 +101,10 @@ export function createReplay(session) {
           turns.set(row.round, { request: row, reply: readReply(row.round) });
         else if (turns.has(row.round) && ['response', 'execute', 'invalid'].includes(row.op))
           turns.get(row.round)[row.op] = row;
+        else if (row.state === 'sending' || row.state === 'sent') {
+          const turn = turns.get(Number(row.request));
+          if (turn) turn.dispatch = row;
+        }
       }
       copyFileSync(fileURLToPath(new URL('./replay.css', import.meta.url)), join(dir, 'replay.css'));
       const elapsed = rows.findLast((r) => r.elapsed != null)?.elapsed ?? 0;

@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Architecture](architecture.md)
 
-One reply is a batch of up to eight actions separated by `||`. Use lowercase verbs. Coordinates are integer pixels in the last model image with the origin at its top left. A 1280 × 720 image has valid coordinates from `0 0` through `1279 719`.
+Each action example represents one complete reply. Send only the contents of the block. Use one line per reply, with up to eight actions separated by `||`. Line breaks are reserved for the body of `type`, `done` or `ask`. Use lowercase verbs. Coordinates are integer pixels in the last model image with the origin at its top left. A 1280 × 720 image has valid coordinates from `0 0` through `1279 719`.
 
 | Command                               | Meaning                                                                                                       |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -15,10 +15,18 @@ One reply is a batch of up to eight actions separated by `||`. Use lowercase ver
 | `type travel notes`                   | Insert text at the current focus                                                                              |
 | `press Enter`                         | Press one allowed key or chord                                                                                |
 | `open https://example.com/`           | Navigate to a full HTTP(S) address without credentials                                                        |
-| `back`                                | Navigate to the previous entry                                                                                |
+| `back`                                | Go back in this tab, or return to the source tab at the start of history                                      |
 | `idle`                                | Yield this turn without sending input. Use alone, with no arguments. The adapter supplies the next frame.     |
 | `done The heading is Example Domain.` | Finish and return an answer                                                                                   |
 | `ask Please sign in.`                 | Pause and hand control to a person                                                                            |
+
+The pink cursor may be simulated. Four cyan crosshairs give additional position references, one per quadrant. Each label shows the center of its crosshair in model pixels. Identical screenshots reuse the same positions. Labels that would not fit on a very small image are omitted. The overlays appear only in the model image and its replay copy. Use the latest view to locate the actual page controls.
+
+## Formatting and correction
+
+The parser tolerates a single outer Markdown fence and surrounding whitespace. It can recover separate lines when each step is an unambiguous command. It never interprets lines in multiline text as additional actions. For example, a line containing `type "travel notes"` has an explicit end. A following command line can be recovered. Plain text after `type` can include lines that resemble commands, so use `||` to separate actions.
+
+A malformed batch sends no input. The adapter can refresh the view immediately without waiting for an action to settle. The correction identifies the failing step, describes the expected syntax and provides one example using sample values. Choose the real arguments from the task and the latest image.
 
 ## Batch boundaries
 
@@ -28,11 +36,17 @@ All arguments are validated before dispatch. A batch has a 4,096-character ceili
 scroll 580 430 down 360 || scroll 580 430 down 360
 ```
 
-The browser adapter chooses when to sample and sends the final screenshot automatically. Stop the batch when the next step depends on the result. For repeated scrolls at the same point in the same direction, the adapter can reuse up to two changed, settled views that it already captured between inputs. Only the final image supplies coordinates for the next decision. A redirect between scrolls stops the batch even if the new page looks identical.
+The ego lite adapter returns one final screenshot for each input batch. It checks each step against the same view the model received. A changed navigation entry stops the remaining inputs even if the page looks identical. End a batch when you need to see the result before deciding what to do next.
 
-Model history retains at most 25 turns of images, each with up to two intermediate views and one final view. If a request would exceed the inline byte budget, older image groups are omitted first.
+The history holds images for up to 25 turns. Every time it reaches 25, ESDA removes the oldest 15 turns of images and keeps the text. An inline byte limit can omit older image groups from an individual request.
 
 Input delivery is ordered. It cannot be rolled back. A later step can fail even after the entire batch passed the parser. Tab, Shift+Tab, Enter and a context menu require another decision before further inputs. A changed screen can interrupt a batch between inputs.
+
+### Going back
+
+Send `back` alone. The ego lite adapter prefers the previous history entry in the current tab. At the start of history, it can switch to the exact agent tab it followed this tab from. Both tabs stay open. Each step back follows one transition, even through nested tabs.
+
+If neither destination is available, the adapter skips the action and supplies a fresh image. Choose another route. It never guesses from tab order. An unexpected change of ownership or an uncertain activation still stops input.
 
 ### Idle
 
@@ -42,11 +56,16 @@ The first `idle` has a 500 ms sampling budget. After an unchanged result, consec
 
 An idle turn uses a model request and no browser inputs. The task remains active. This is separate from [automatic updates during inference](architecture.md#watching-during-inference). The model cannot specify a delay or request a capture. A batch containing a retired `wait` or `screenshot` command is rejected before dispatch.
 
-### Click review
+### Visual checks
 
-Suppose a video changes scene while the model is deciding whether to click a button beside it. If the driver blocks a standalone click because of changes away from the target, the model receives the new view and a receipt marking the click as skipped.
+Before each input, the driver verifies task ownership, the active tab, navigation entry and viewport. It takes a fresh screenshot and compares it with the original decision frame. If capture and preparation take more than 500 ms, the driver retries once. This limit excludes model latency.
 
-The model may propose the same standalone click on that view. The driver can then accept changes elsewhere if the page, viewport and target remain unchanged and the final check is fresh. A different point or a batch goes through ordinary checks. No input is replayed automatically.
+- **Scene.** Compare a thumbnail of the viewport. Exclude pixels with recurring motion in both frames. If none remain, use the full thumbnail.
+- **Point.** For clicks, hover and both ends of a drag, also compare the original pixels in a 96 × 96 area around each point, clipped to the viewport. Check all proposed points before the first input, then each point again before use. A wheel coordinate selects a scrollable region. Keyboard input goes to the current focus. Neither has a point check.
+
+A change of **20% or more** in either comparison stops dispatch. The model receives a fresh view and a receipt identifying the skipped steps. It can choose the same action again, subject to the same checks. Repeated visual changes can consume the session budget but do not trigger a handoff on their own.
+
+This threshold favors continuity in an experimental agent. Small changes to labels, focus or the control under the pointer can pass unnoticed. Supervise consequential actions.
 
 ### Navigation keys
 
@@ -54,9 +73,9 @@ The model may propose the same standalone click on that view. The driver can the
 click 420 300 || press ArrowDown || press PageDown
 ```
 
-Use at most **two consecutive navigation keys**. Arrow keys, `Home`, `End`, `PageUp` and `PageDown` share this limit. The first key gets the usual visual check. The second can follow through a redraw. Both keys require control of the active tab, the same page and navigation entry, an unchanged viewport and a fresh check.
+Use at most **two consecutive navigation keys**. Arrow keys, `Home`, `End`, `PageUp` and `PageDown` share this limit. Each key goes through the same [visual checks](#visual-checks).
 
-A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. Other inputs end it and keep their usual checks. Before pressing Enter after navigation, for example, ESDA checks the screen against the model image.
+A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. A different input resets the consecutive key count.
 
 Use a sequence only when the next key is predictable. A new dialog on the same page could receive the remaining keys. With `--single`, ESDA supplies the model with a fresh screenshot after each action.
 

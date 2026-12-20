@@ -63,6 +63,15 @@ function recovery(dir, route) {
         !Number.isSafeInteger(value.requests) ||
         value.requests < 0 ||
         value.requests > limits.requests ||
+        (value.tabTrail !== undefined &&
+          (!Array.isArray(value.tabTrail) ||
+            !value.tabTrail.every(
+              (tab) =>
+                typeof tab?.label === 'string' &&
+                tab.label &&
+                typeof tab.targetId === 'string' &&
+                tab.targetId,
+            ))) ||
         !Array.isArray(value.history) ||
         value.history.length > value.requests ||
         typeof value.goal !== 'string'
@@ -143,7 +152,9 @@ function restore(rows, saved, verified, extra) {
   ]
     .filter(Boolean)
     .join('\n');
-  return { initial: saved, binding: { spaceId: created.spaceId, name: created.name, sequence }, unknown };
+  const binding = { spaceId: created.spaceId, name: created.name, sequence };
+  if (saved.tabTrail?.length) binding.trail = saved.tabTrail;
+  return { initial: saved, binding, unknown };
 }
 
 export const sessionRoot = (directory) => resolve(directory ?? join(homedir(), '.esda'));

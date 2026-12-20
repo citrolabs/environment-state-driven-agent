@@ -26,6 +26,10 @@ async function fixture(t) {
       async cdp(method) {
         calls.push([label, method]);
         if (method === 'Page.getNavigationHistory') return { currentIndex: 0, entries: [{ id: 9 }] };
+        if (method === 'Page.bringToFront') {
+          for (const tab of tabs) tab.active = tab.targetId === targetId;
+          return;
+        }
         if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: size, visualViewport: size };
         if (method === 'Page.captureScreenshot') return { data: png.toString('base64') };
         assert.ok(['Page.startScreencast', 'Page.stopScreencast'].includes(method));
@@ -57,6 +61,105 @@ async function fixture(t) {
   return { dir, journal, tabs, add, p1, call, calls };
 }
 
+const back = [{ op: 'back', args: [] }];
+
+test('a syntax correction refreshes the view once without post-input settling', async (t) => {
+  const f = await fixture(t);
+  await f.call('resume');
+  f.calls.length = 0;
+  const result = await f.call('observe', [], { correction: true });
+  assert.equal(result.frames.length, 1);
+  assert.equal(f.calls.filter(([, op]) => op === 'Page.captureScreenshot').length, 1);
+});
+
+test('back prefers history, then retraces nested tabs without closing them or reusing a pointer', async (t) => {
+  const f = await fixture(t);
+  await f.call('resume');
+  f.add('p2', 140, true);
+  await f.call('observe');
+  const child = f.add('p3', 220, true);
+  await f.call('observe');
+  const cdp = child.cdp;
+  let history = true;
+  const navigations = [];
+  child.cdp = async (method, params) => {
+    if (history && method === 'Page.getNavigationHistory')
+      return { currentIndex: 1, entries: [{ id: 0 }, { id: 9 }] };
+    if (method === 'Page.navigateToHistoryEntry') {
+      navigations.push(params.entryId);
+      history = false;
+      return;
+    }
+    return cdp(method);
+  };
+  const local = await f.call('execute', back);
+  assert.equal(local.status, 'ok', local.error);
+  assert.equal(local.session.label, 'p3');
+  assert.deepEqual(navigations, [0]);
+  for (const [label, color] of [
+    ['p2', 140],
+    ['p1', 0],
+  ]) {
+    const result = await f.call('execute', back, { pointer: [5, 6] });
+    assert.equal(result.status, 'returned', result.error ?? result.message);
+    assert.deepEqual(result.steps, ['back']);
+    assert.equal(result.session.label, label);
+    assert.equal(result.frames.length, 1);
+    assert.equal(result.frames[0].pointer, undefined);
+    assert.equal(pngjs.PNG.sync.read(await readFile(join(f.dir, '0.png'))).data[0], color);
+    assert.equal(f.tabs.length, 3);
+  }
+  assert.equal((await f.call('execute', back)).status, 'back_unavailable');
+  const events = (await readFile(f.journal, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(
+    events.filter((e) => e.op === 'back').map((e) => e.state),
+    ['sending', 'sent', 'sending', 'sent', 'sending', 'sent'],
+  );
+});
+
+test('back skips missing, replaced, ambiguous and user-owned sources without recording intent', async (t) => {
+  const f = await fixture(t);
+  f.add('other', 80, false);
+  await f.call('resume');
+  assert.equal((await f.call('execute', back)).status, 'back_unavailable');
+  f.add('p2', 120, true);
+  await f.call('observe');
+  const original = f.tabs.shift();
+  for (const sources of [
+    [],
+    [{ ...original, targetId: 'replacement' }],
+    [{ ...original, openedBy: 'user' }],
+    [original, { ...original, targetId: 'duplicate' }],
+  ]) {
+    f.tabs.push(...sources);
+    const result = await f.call('execute', back);
+    assert.equal(result.status, 'back_unavailable', result.error);
+    assert.deepEqual(result.steps, []);
+    assert.equal(result.frames.length, 1);
+    assert.equal(result.session.label, 'p2');
+    f.tabs.splice(2);
+  }
+  assert.ok(!f.calls.some(([, op]) => op === 'Page.bringToFront'));
+  assert.doesNotMatch(await readFile(f.journal, 'utf8'), /"state":"sending"/);
+});
+
+test('an unexpected active tab after back stops input before capturing it', async (t) => {
+  const f = await fixture(t);
+  f.add('other', 70, false);
+  await f.call('resume');
+  f.add('p2', 100, true);
+  await f.call('observe');
+  f.calls.length = 0;
+  f.p1.cdp = async (op) => {
+    assert.equal(op, 'Page.bringToFront');
+    for (const tab of f.tabs) tab.active = tab.label === 'other';
+  };
+  const result = await f.call('execute', back);
+  assert.equal(result.status, 'blocked', result.error);
+  assert.deepEqual(result.frames, []);
+  assert.ok(!f.calls.some(([label]) => label === 'other'));
+});
+
 test('workers reuse private heat across calls, render overlays separately, and forget on navigation', async (t) => {
   const f = await fixture(t);
   await f.call('resume');
@@ -79,32 +182,25 @@ test('workers reuse private heat across calls, render overlays separately, and f
   assert.equal(disabled.motionState, undefined);
 });
 
-test('the worker publishes a settled scroll checkpoint before the next wheel event', async (t) => {
+test('a later wheel event never skips a visual recheck after a viewport repaint', async (t) => {
   const f = await fixture(t);
-  const start = await f.call('resume');
+  await f.call('resume');
   const original = f.p1.cdp;
   const png = pngjs.PNG.sync.write(image(145)).toString('base64');
-  const { readCheckpoint } = await import('../src/environments/ego/driver.js');
   let wheels = 0;
   f.p1.cdp = async (method) =>
     method === 'Page.captureScreenshot' && wheels > 0 ? { data: png } : original(method);
   f.p1.mouse = {
     move: async () => {},
     wheel: async () => {
-      if (++wheels === 1) return;
-      const frame = readCheckpoint(f.dir, 0);
-      assert.deepEqual(frame.pointer, [20, 30]);
-      assert.equal(frame.width, 320);
-      assert.equal(pngjs.PNG.sync.read(frame.png).data[0], 145);
-      assert.equal(readCheckpoint(f.dir, 1), undefined);
+      wheels++;
     },
   };
   const scroll = { op: 'scroll', args: [20, 30, 'down', 300] };
-  const out = await f.call('execute', [scroll, scroll], { checkpoints: true, sequence: start.sequence });
-  assert.equal(out.status, 'ok', out.error);
-  assert.equal(wheels, 2);
-  assert.equal(out.frames.length, 2);
-  assert.equal(out.frames[0].id, readCheckpoint(f.dir, 0).id);
+  const out = await f.call('execute', [scroll, scroll]);
+  assert.equal(out.status, 'partial', out.error);
+  assert.equal(wheels, 1);
+  assert.equal(out.frames.length, 1);
 });
 
 test('navigation invalidates identical pixels even when learning is disabled', async (t) => {
@@ -206,13 +302,13 @@ test('terminal replies skip extra captures but cannot finish a different tab', a
   }
 });
 
-test('worker transfers the review to a new plan, retaining the original navigation check', async (t) => {
+test('a repeated proposal still needs a current image and the same navigation entry', async (t) => {
   const f = await fixture(t);
   const start = await f.call('resume');
   const original = f.p1.cdp;
   let nav = 9,
     clicks = 0;
-  let data = pngjs.PNG.sync.write(image(0, [62, 62, 36, 36])).toString('base64');
+  const data = pngjs.PNG.sync.write(image(0, [10, 10, 150, 120])).toString('base64');
   f.p1.cdp = async (method) => {
     if (method === 'Page.captureScreenshot') return { data };
     if (method === 'Page.getNavigationHistory') return { currentIndex: 0, entries: [{ id: nav }] };
@@ -223,32 +319,28 @@ test('worker transfers the review to a new plan, retaining the original navigati
       clicks++;
     },
   };
-  const click = (prev, x, reviewed) =>
-    f.call('execute', [{ op: 'click', args: [x, 120] }], {
+  const click = (prev) =>
+    f.call('execute', [{ op: 'click', args: [280, 120] }], {
       anchorId: prev.frames.at(-1).id,
       anchorNav: prev.frames.at(-1).nav,
       motion: prev.motionState,
       sequence: prev.sequence,
-      reviewed,
     });
-  const rejected = await click(start, 290, false);
+  const rejected = await click(start);
   assert.equal(rejected.status, 'stale');
-  data = pngjs.PNG.sync.write(image(0)).toString('base64');
-  const accepted = await click(rejected, 260, true);
-  assert.equal(accepted.status, 'ok', accepted.error);
-  assert.equal(accepted.checks[0].reviewed, true);
-  assert.deepEqual(accepted.steps, ['click']);
+  const accepted = await click(rejected);
+  assert.equal(accepted.status, 'ok');
   nav++;
-  const changed = await click(accepted, 260, true);
+  const changed = await click(accepted);
   assert.equal(changed.status, 'stale');
   assert.equal(changed.checks[0].reason, 'identity');
   assert.equal(clicks, 1);
 });
 
-test('a fresh decision can click once beside a changing video through the worker', async (t) => {
+test('a large repaint stops repeated clicks until one proposal matches the new view', async (t) => {
   const f = await fixture(t);
   const original = f.p1.cdp;
-  const panel = pngjs.PNG.sync.write(image(0, [10, 20, 156, 88])).toString('base64');
+  const panel = pngjs.PNG.sync.write(image(0, [10, 20, 156, 110])).toString('base64');
   let playing = false;
   let clicks = 0;
   f.p1.cdp = async (method) =>
@@ -259,21 +351,22 @@ test('a fresh decision can click once beside a changing video through the worker
     },
   };
   const start = await f.call('resume');
-  const click = (prev, reviewPoint) =>
+  const click = (prev) =>
     f.call('execute', [{ op: 'click', args: [265, 184] }], {
       anchorId: prev.frames.at(-1).id,
       anchorNav: prev.frames.at(-1).nav,
       sequence: prev.sequence,
-      reviewPoint,
     });
   playing = true;
   const blocked = await click(start);
   assert.equal(blocked.status, 'stale');
   assert.equal(clicks, 0);
   playing = false;
-  const accepted = await click(blocked, blocked.reviewPoint);
+  const changed = await click(blocked);
+  assert.equal(changed.status, 'stale');
+  assert.equal(clicks, 0);
+  const accepted = await click(changed);
   assert.equal(accepted.status, 'ok');
-  assert.equal(accepted.checks[0].reviewed, true);
   assert.equal(clicks, 1);
 });
 

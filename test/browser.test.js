@@ -20,13 +20,80 @@ function fixture(execute) {
   return { calls, driver };
 }
 
-test('partial execution leaves a neutral receipt and exactly one review', async () => {
+test('visual updates keep the model in the loop while repeated technical failures pause', async () => {
+  for (const reason of ['global', 'target', 'identity', 'slow']) {
+    const visual = reason === 'global' || reason === 'target';
+    let calls = 0;
+    const { driver } = fixture(() =>
+      ++calls <= 3
+        ? { status: reason === 'slow' ? 'check_timeout' : 'stale', steps: [], checks: [{ reason }] }
+        : { status: 'ok', steps: ['click'] },
+    );
+    const result = await runAgent({
+      goal: 'continue',
+      environment: browserEnvironment(driver),
+      model: async ({ history, text, frames }) => {
+        if (history.length && history.length <= 3) {
+          assert.match(text, /Skipped · click 20 30/);
+          assert.equal(frames[0].id, history.length + 1);
+        }
+        return { text: history.length === 4 ? 'done verified' : 'click 20 30' };
+      },
+    });
+    assert.equal(result.status, visual ? 'done' : 'paused', reason);
+    assert.equal(result.inputs, visual ? 1 : 0);
+    assert.equal(result.requests, visual ? 5 : 3);
+  }
+});
+
+test('after a panel opens, a skipped edit can continue from the new view without another click', async () => {
+  let turn = 0;
+  const { driver } = fixture(({ plan }) =>
+    plan[0].op === 'click'
+      ? { status: 'partial', steps: ['click', 'press'], checks: [{ reason: 'global' }] }
+      : { status: 'ok', steps: ['type', 'press'] },
+  );
+  const result = await runAgent({
+    goal: 'Search',
+    environment: browserEnvironment(driver),
+    model: async ({ text }) => {
+      if (++turn === 1) return { text: 'click 110 52 || press ControlOrMeta+A || type query || press Enter' };
+      if (turn === 2) {
+        assert.match(text, /Skipped · type/);
+        assert.match(text, /current focus.*first skipped step/i);
+        assert.doesNotMatch(text, /overlay|query/i);
+        return { text: 'type query || press Enter' };
+      }
+      return { text: 'done results' };
+    },
+  });
+  assert.equal(result.inputs, 4);
+});
+
+test('unavailable back yields a skipped receipt and a fresh decision without consuming input', async () => {
+  let turn = 0;
+  const { driver } = fixture(() => ({ status: 'back_unavailable', steps: [] }));
+  const result = await runAgent({
+    goal: 'return',
+    environment: browserEnvironment(driver),
+    model: async ({ text, frames }) => {
+      if (!turn++) return { text: 'back' };
+      assert.match(text, /Executed 0\/1 · none\nSkipped · back/);
+      assert.match(text, /no previous.*source tab/i);
+      assert.equal(frames[0].id, 2);
+      return { text: 'done checked' };
+    },
+  });
+  assert.equal(result.inputs, 0);
+  assert.equal(result.status, 'done');
+});
+
+test('partial execution leaves a neutral receipt without authorizing the next input', async () => {
   let call = 0;
   const attempts = [];
   const { driver, calls } = fixture(({ reviewed }) => {
     attempts.push(reviewed);
-    if (attempts.length === 1)
-      return { status: 'partial', steps: ['click'], checks: [{ reason: 'overlay' }] };
+    if (attempts.length === 1) return { status: 'partial', steps: ['click'], checks: [{ reason: 'global' }] };
     return { status: 'ok', steps: ['type'] };
   });
   const model = async ({ history, text, frames }) => {
@@ -44,7 +111,7 @@ test('partial execution leaves a neutral receipt and exactly one review', async 
   const result = await runAgent({ goal: 'edit', model, environment: browserEnvironment(driver) });
   assert.equal(result.status, 'done');
   assert.equal(result.inputs, 3);
-  assert.deepEqual(attempts, [false, true, false]);
+  assert.deepEqual(attempts, [undefined, undefined, undefined]);
   assert.equal(calls.at(-1), 'finish');
 });
 
@@ -57,7 +124,10 @@ test('stale DSL is rejected before the driver sees it, and the next decision use
   const base = driver.call.bind(driver);
   driver.call = async (op, args) => {
     const v = await base(op, args);
-    if (op === 'observe') return { frames: [screenshot(2, 1600, 800)] };
+    if (op === 'observe') {
+      assert.equal(args.correction, true);
+      return { frames: [screenshot(2, 1600, 800)] };
+    }
     return v;
   };
   let turn = 0;
@@ -302,8 +372,8 @@ test('scroll prefetch reuses the selected image and leaves the final frame last'
   );
 });
 
-test('the model must repeat a skipped click on the new observation, with no automatic replay', async () => {
-  for (const reason of ['overlay', 'global', 'distributed']) {
+test('a new decision carries the skipped receipt without a visual bypass', async () => {
+  for (const reason of ['global', 'target']) {
     const attempts = [];
     const { driver } = fixture(({ reviewPoint, reviewed, plan }) => {
       attempts.push({ reviewPoint, reviewed });
@@ -319,18 +389,14 @@ test('the model must repeat a skipped click on the new observation, with no auto
           assert.equal(frames[0].id, 2);
           assert.match(text, /Skipped · click 190 150/);
           assert.match(text, /screen changed/i);
-          assert.doesNotMatch(text, /overlay|global|distributed/i);
+          assert.doesNotMatch(text, /regional|global|distributed/i);
         }
         return { text: ['click 190 150', 'click 190 150', 'idle', 'done checked'][history.length] };
       },
     });
     assert.equal(result.inputs, 1);
     assert.equal(result.requests, 4);
-    assert.deepEqual(
-      attempts.map((a) => a.reviewPoint),
-      [undefined, [190, 150], undefined],
-    );
-    assert.ok(attempts.every((a) => !a.reviewed));
+    assert.ok(attempts.every((a) => a.reviewPoint === undefined && a.reviewed === undefined));
   }
 });
 

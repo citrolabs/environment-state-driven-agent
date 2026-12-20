@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describeSteps, dispatchBatch, executablePrefix, navigationLimit, repeatsScroll } from './batch.js';
+import { describeSteps, dispatchBatch, executablePrefix, navigationLimit } from './batch.js';
 import { parse, isInput } from './dsl.js';
 import { modelFrame, toViewport } from './model-frame.js';
 import { instructions } from './prompt.js';
@@ -10,6 +10,8 @@ const messages = {
     navigationLimit +
     ' consecutive navigation keys. Reassess using the latest image.',
   popup: 'Switched to a new tab. Check the new page.',
+  returned: 'Returned to the source tab. Check the current view.',
+  back_unavailable: 'No previous history entry or verified source tab is available. Choose another route.',
   stale: 'The screen changed. Reassess the next action using the latest image.',
   partial: 'The batch stopped early. Check the current focus and layout.',
   resized: 'The viewport changed. Locate the controls again.',
@@ -28,6 +30,9 @@ function feedback(result, plan, reason) {
     'Executed ' + count + '/' + plan.length + ' · ' + describeSteps(plan, 0, count),
     'Skipped · ' + describeSteps(plan, count),
     detail,
+    status === 'stale' &&
+      count > 0 &&
+      'Check the current focus. Continue from the first skipped step if it still applies.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -46,7 +51,7 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
   async function observeResult(result, prepared = new Map()) {
     // A cancelled inference or a rejected proposal has not acknowledged the switch.
     if (result.status === 'popup') tabChanged = true;
-    if (result.status === 'popup' || result.status === 'resized') pointer = undefined;
+    if (['popup', 'returned', 'resized'].includes(result.status)) pointer = undefined;
     const anchor = result.frames.at(-1);
     const frames = await Promise.all(
       result.frames.map(async (f) => {
@@ -67,14 +72,13 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
   }
 
   async function execute(plan, observation, { prefetch, ...ctx }) {
-    const { anchor, frames, reviewed = false } = observation;
+    const { anchor, frames } = observation;
     tabChanged = false;
     const idleStreak = plan[0].op === 'idle' ? (observation.idleStreak ?? 0) : 0;
     const prepared = new Map();
-    // Encode a scroll checkpoint while later inputs run. The final receipt
-    // remains authoritative. Guard samples must never reach an upload queue.
+    // Only explicitly published observations are eligible for prefetch.
     const onCheckpoint =
-      prefetch && plan.some((action, i) => repeatsScroll(plan[i - 1], action))
+      prefetch && plan.length > 1
         ? (frame) => {
             if (prepared.has(frame.id)) return;
             prepared.set(
@@ -93,8 +97,6 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
         ...ctx,
         anchor,
         pointer,
-        reviewed,
-        reviewPoint: observation.reviewPoint,
         idleStreak,
         onCheckpoint,
         plan: toViewport(batch, frames.at(-1), anchor),
@@ -112,19 +114,10 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
     // Only this observation carries the backoff. A replacement frame from
     // the watcher, a navigation or a fresh task starts at the first budget.
     if (status === 'unchanged' && plan[0].op === 'idle') receipt.observation.idleStreak = idleStreak + 1;
-    const next = plan[steps.length];
-    const singleClick = plan.length === 1 && plan[0].op === 'click';
-    const overlayReview =
-      !singleClick &&
-      (status === 'partial' || status === 'stale') &&
-      reason === 'overlay' &&
-      next &&
-      isInput(next);
-    receipt.observation.reviewed = Boolean(overlayReview);
-    if (singleClick && status === 'stale') receipt.observation.reviewPoint = result.reviewPoint;
     const sent = plan.slice(0, steps.length).filter(isInput);
+    // A visual update is a new decision, not a technical failure.
     receipt.failedCheck =
-      (status === 'stale' && !overlayReview && !receipt.observation.reviewPoint) ||
+      (status === 'stale' && reason !== 'global' && reason !== 'target') ||
       status === 'check_timeout' ||
       (status === 'resized' && !sent.length && isInput(plan[0]));
     const batch = sent.length && result.changed === false ? JSON.stringify(sent) : '';

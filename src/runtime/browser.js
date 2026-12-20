@@ -40,7 +40,13 @@ export async function runBrowser(options) {
         signal,
         resume: Boolean(resume),
         initial: session.initial,
-        save: session.save,
+        // Keep opaque tab identities in the local checkpoint only. Neither
+        // the model nor the replay needs an SDK handle or navigation history.
+        save: (state) =>
+          session.save({
+            ...state,
+            tabTrail: adapter instanceof EgoDriver ? adapter.session?.trail : undefined,
+          }),
         trace: replay,
         onEvent(event) {
           session.record(event);

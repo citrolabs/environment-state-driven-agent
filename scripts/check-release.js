@@ -28,11 +28,14 @@ function check(files) {
     if (!tracked.has(path)) throw new ReleaseError('Untracked file in the npm package.');
   }
   const modified = new Set(paths('diff', '--name-only'));
+  const deleted = new Set(paths('ls-files', '--deleted'));
   for (const path of tracked) {
     if (privateFile.test(path)) throw new ReleaseError('Private file or local artifact.');
+    if (modified.has(path)) inspect(git('show', ':' + path));
+    // A pending deletion still has an indexed copy, but no file to read on disk.
+    if (deleted.has(path) && !files.some((file) => file.path === path)) continue;
     if (!lstatSync(path).isFile()) throw new ReleaseError('Unexpected file type.');
     inspect(readFileSync(path, 'utf8'));
-    if (modified.has(path)) inspect(git('show', ':' + path));
   }
   console.log('Checked ' + tracked.size + ' tracked files and ' + files.length + ' package files.');
 }

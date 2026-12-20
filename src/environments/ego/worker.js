@@ -1,5 +1,5 @@
 // Runs inside ego-browser's embedded Node context. It never receives a model key.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { captureViewport, decode, heatPng, releaseViewport, ViewportError } from './capture.js';
@@ -7,9 +7,14 @@ import { sendInput, Stop } from './input.js';
 import { captureMessage, settleWatch, waitForFrame, watchFrame } from '../../browser/vision.js';
 import { execute } from '../../browser/execute.js';
 import { MotionDetector } from '../../browser/motion.js';
-import { checkTab, followPage, PageUncertain } from './pages.js';
+import { checkTab, followPage, PageUncertain, samePage, sourceTab } from './pages.js';
 
-class Switched extends Error {}
+class Switched extends Error {
+  constructor(status = 'popup') {
+    super();
+    this.status = status;
+  }
+}
 
 function bind(tab) {
   return { label: tab.label, targetId: tab.targetId };
@@ -57,6 +62,10 @@ async function run(dir, job, api) {
   const binding = op === 'start' || op === 'resume';
   const motion = job.motion === false ? undefined : new MotionDetector(binding ? undefined : job.motion);
   let tab = binding ? checkTab(tabs, expected) : expected;
+  // Only edges we actually followed belong to the return path. A handoff
+  // can change the active tab, in which case the old path no longer applies.
+  const saved = session?.trail;
+  const trail = saved?.length && samePage(tab, saved.at(-1)) ? saved : [bind(tab)];
   // Labels persist across SDK calls in this space. Resume establishes a new
   // baseline so a tab left open during handoff cannot look newly created.
   const known = binding ? tabs.map((t) => t.label).filter(Boolean) : session.known;
@@ -88,10 +97,12 @@ async function run(dir, job, api) {
       });
       switching = true;
       known.push(active.label);
+      trail.push(bind(active));
       tab = active;
       throw new Switched();
     }
     if (!tab.page) tab = active;
+    return list;
   }
 
   const rendering = new Set();
@@ -109,7 +120,6 @@ async function run(dir, job, api) {
   }
   let seq = job.sequence ?? 0;
   const progress = { steps: [], checks: [] };
-  let checkpoint = 0;
   let invalidated = false;
   const save = (image) => {
     if (!job.replay) return;
@@ -119,20 +129,7 @@ async function run(dir, job, api) {
   };
   const io = {
     motion,
-    reviewed: job.reviewed,
-    reviewPoint: job.reviewPoint,
     idleStreak: job.idleStreak,
-    checkpoint: job.checkpoints
-      ? ({ id, width, height, png }, pointer) => {
-          check();
-          // Publish the manifest atomically after writing the private PNG. The
-          // controller can then prepare it without blocking subsequent actions.
-          const path = join(dir, 'checkpoint-' + checkpoint++);
-          writeFileSync(path + '.png', png, { mode: 0o600 });
-          writeFileSync(path + '.tmp', JSON.stringify({ id, width, height, pointer }), { mode: 0o600 });
-          renameSync(path + '.tmp', path + '.json');
-        }
-      : undefined,
     // Notify the controller before activating a background page. Settlement
     // may call invalidate again after the model was already cancelled.
     invalidate() {
@@ -162,10 +159,11 @@ async function run(dir, job, api) {
           await validate();
           Object.assign(image, { at, id: ++seq, page: tab.targetId });
           // Identity belongs to the frame even when motion learning is off.
-          // Retain only the opaque entry ID, never a URL, title or history list.
+          // Reuse this preflight for back. Only the current ID leaves the worker.
           const { currentIndex, entries } = await tab.page.cdp('Page.getNavigationHistory');
           await validate();
           image.nav = entries[currentIndex]?.id;
+          image.previousEntryId = entries[currentIndex - 1]?.id;
           return motion ? motion.observe(image, Date.now()) : image;
         } catch (err) {
           if (
@@ -182,10 +180,27 @@ async function run(dir, job, api) {
         }
       }
     },
-    prepare: () => validate(),
-    send: (action) => sendInput(tab.page, action, check),
-    async receipt(receipt) {
+    async prepare(action, image) {
+      const list = await validate();
+      if (action.op !== 'back') return;
+      if (image.previousEntryId !== undefined) return { entryId: image.previousEntryId };
+      const source = sourceTab(list, trail.at(-2));
+      return source ? { source } : { skip: 'back_unavailable' };
+    },
+    send: (action, prepared) => sendInput(tab.page, action, check, prepared),
+    async receipt(receipt, prepared) {
       if (receipt?.dialog || receipt?.fileChooser) throw new Stop('A native dialog needs your attention.');
+      if (prepared?.source) {
+        const active = await followPage(await refresh(0), tab, known, {
+          refresh,
+          returning: trail.at(-2),
+        });
+        record({ state: 'return-page', from: tab.label, label: active.label });
+        switching = true;
+        trail.pop();
+        tab = active;
+        throw new Switched('returned');
+      }
       await validate(receipt?.popups);
     },
   };
@@ -219,6 +234,9 @@ async function run(dir, job, api) {
           op === 'watch'
             ? await watchFrame(io, anchor, () => existsSync(join(dir, 'ended')))
             : await execute(io, job.plan, anchor, job.pointer, progress);
+      } else if (op === 'observe' && job.correction) {
+        // The rejected plan sent no input. Refresh once without a settle loop.
+        result = { status: 'ok', frames: [await io.capture()] };
       } else {
         const observed = await waitForFrame(io, 'auto');
         result = { status: observed.status, frames: [observed.frame] };
@@ -230,7 +248,7 @@ async function run(dir, job, api) {
       const fresh =
         op === 'watch' ? await settleWatch(io) : { frames: [(await waitForFrame(io, 'auto')).frame] };
       await validate();
-      result = { status: 'popup', ...progress, ...fresh, changed: true };
+      result = { status: err.status, ...progress, ...fresh, changed: true };
     }
     check();
     const frames = result.frames.map((image, i) => {
@@ -253,7 +271,7 @@ async function run(dir, job, api) {
       motionState,
       frames,
       sequence: seq,
-      session: { spaceId: task.spaceId, name: task.name, ...bind(tab), known },
+      session: { spaceId: task.spaceId, name: task.name, ...bind(tab), known, trail },
     };
   } catch (err) {
     if (err instanceof PageUncertain) {

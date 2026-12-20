@@ -2,7 +2,7 @@ import { downsample } from './resample.js';
 import pngjs from 'pngjs';
 import sharp from 'sharp';
 import { points } from './dsl.js';
-import { drawCursor } from './cursor.js';
+import { drawCursor, referencePoints } from './cursor.js';
 
 const maxWidth = 1280;
 
@@ -21,7 +21,8 @@ function markedPixels(source) {
   const pointer = known ? [mapAxis(x, source.width, width), mapAxis(y, source.height, height)] : undefined;
   // Choose the reference on the final pixel grid. The center is visual only:
   // never propagate it as an input location, focus hint or idle reference.
-  drawCursor(copy, pointer ?? [Math.floor(width / 2), Math.floor(height / 2)]);
+  const tip = pointer ?? [Math.floor(width / 2), Math.floor(height / 2)];
+  drawCursor(copy, tip, referencePoints(copy, source.png, tip));
   return { id: source.id, width, height, pointer, data: copy.data };
 }
 

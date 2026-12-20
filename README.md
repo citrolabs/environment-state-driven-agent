@@ -177,10 +177,10 @@ The model can reassess without repeating the click. It can return `done` with an
 
 - **Page identity.** Navigation, a tab switch or a viewport change can invalidate an in-flight decision. A cancelled turn stays out of the conversation.
 - **Motion.** Local comparisons identify recurring motion such as a video. Before dispatch, the driver checks the active page and the pixels around each click target.
-- **Coordinates.** A pink cursor and coordinate label provide a reference on each model image. ESDA scales a private copy, then maps coordinates back to the original viewport.
+- **Coordinates.** A pink cursor and four cyan crosshairs provide spatial references. Each crosshair is labeled with its center coordinates on the model image. ESDA scales a private copy, then maps coordinates back to the original viewport.
 - **History.** Accepted text stays in the conversation. At 25 accepted turns, the oldest 15 groups of images expire together. The next request includes the remaining 10 groups and the current observation.
 
-See the [action reference](docs/actions.md) for scrolling, dragging, text entry and how the adapter selects intermediate views during scrolling. [Chrome](src/environments/chrome/README.md) is reserved for a future driver.
+See the [action reference](docs/actions.md) for scrolling, dragging, text entry and how the adapter checks each input before dispatch. [Chrome](src/environments/chrome/README.md) is reserved for a future driver.
 
 ## What happens between two screenshots?
 

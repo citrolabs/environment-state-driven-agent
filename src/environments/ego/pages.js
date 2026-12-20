@@ -24,8 +24,16 @@ function activeTab(tabs) {
   return active[0];
 }
 
-function samePage(tab, expected) {
+export function samePage(tab, expected) {
   return tab.label === expected.label && tab.targetId === expected.targetId;
+}
+
+// Refuse conflicting labels or target IDs even if one entry looks correct.
+export function sourceTab(tabs, source) {
+  if (!source?.label || !source.targetId) return;
+  const matches = tabs.filter((t) => t.label === source.label || t.targetId === source.targetId);
+  const [tab] = matches;
+  if (matches.length === 1 && tab.openedBy === 'agent' && samePage(tab, source)) return tab;
 }
 
 export function checkTab(tabs, expected) {
@@ -44,14 +52,17 @@ export function checkTab(tabs, expected) {
 // decides which Agent tab is new, regardless of opener, action type or age.
 export async function followPage(tabs, expected, known, io = {}) {
   const now = io.now ?? (() => performance.now());
-  let candidate, deadline;
+  // A return has already sent its activation. Only wait for confirmation.
+  let candidate = io.returning,
+    deadline;
   for (;;) {
     const active = activeTab(tabs);
     const added = tabs.filter((t) => t.openedBy === 'agent' && !known.includes(t.label));
     // Until the first replacement frame is ready, another new tab belongs
     // to the same unresolved transition. Do not even bring it to the front.
-    if (added.length > 1 || (io.switching && added.length)) throw new PageUncertain('multiple_new');
-    const fresh = added[0];
+    if (added.length > 1 || ((io.switching || io.returning) && added.length))
+      throw new PageUncertain('multiple_new');
+    const fresh = io.returning ? sourceTab(tabs, io.returning) : added[0];
     if (fresh && (!fresh.label || !fresh.targetId || fresh.targetId === expected.targetId))
       throw new PageUncertain();
     if (active && active !== fresh && !samePage(active, expected)) throw new PageUncertain('existing_tab');

@@ -38,6 +38,16 @@ test('the release check rejects local data in Git or npm without printing sensit
   assert.equal(checkPack('README.md').status, 1);
   stage('README.md', 'Clean again');
   assert.equal(checkPack('README.md').status, 0);
+  // An obsolete source file can be absent from the checkout and package
+  // while its indexed copy is still part of the release inspection.
+  stage('obsolete.js', 'Clean');
+  rmSync(join(cwd, 'obsolete.js'));
+  assert.equal(checkPack('README.md').status, 0);
+  assert.equal(checkPack('README.md', 'obsolete.js').status, 1);
+  stage('obsolete.js', secret);
+  rmSync(join(cwd, 'obsolete.js'));
+  assert.match(checkPack('README.md').stderr, /credential/i);
+  git('add', '-u');
   stage('notes.md', '/' + 'Users/' + 'private-user/notes');
   assert.match(checkPack('README.md').stderr, /personal path/i);
   stage('notes.md', 'Clean');

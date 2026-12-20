@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -41,13 +41,6 @@ async function invoke(dir, signal) {
   await exit;
 }
 
-export function readCheckpoint(dir, index) {
-  const path = join(dir, 'checkpoint-' + index);
-  if (!existsSync(path + '.json')) return;
-  const frame = JSON.parse(readFileSync(path + '.json', 'utf8'));
-  return { ...frame, png: readFileSync(path + '.png') };
-}
-
 export class EgoDriver {
   // Private transfer state lives only as long as this controller. Never
   // attach samples to public frame metadata, the journal or --resume.
@@ -65,7 +58,7 @@ export class EgoDriver {
     return this.call('watch', args);
   }
 
-  async call(op, { anchor, signal, ended, invalidate, onCheckpoint, request = randomUUID(), ...args } = {}) {
+  async call(op, { anchor, signal, ended, invalidate, request = randomUUID(), ...args } = {}) {
     signal?.throwIfAborted();
     const dir = await mkdtemp(join(tmpdir(), 'esda-'));
     // A normal model completion stops sampling cooperatively. Killing the
@@ -79,7 +72,6 @@ export class EgoDriver {
       const job = {
         ...args,
         op,
-        checkpoints: Boolean(onCheckpoint),
         motion: this.#motion,
         anchorId: anchor?.id,
         anchorNav: anchor?.nav,
@@ -102,21 +94,6 @@ export class EgoDriver {
           clearInterval(notification);
           invalidate();
         }, 15);
-      } else if (onCheckpoint) {
-        let index = 0;
-        notification = setInterval(() => {
-          if (signal?.aborted) return;
-          try {
-            const frame = readCheckpoint(dir, index);
-            if (frame) {
-              index++;
-              onCheckpoint(frame);
-            }
-          } catch {
-            // Best effort only. The authoritative frame is returned at exit.
-            clearInterval(notification);
-          }
-        }, 25);
       }
       await invoke(dir, signal ? AbortSignal.any([signal, timeout]) : timeout);
       const { motionState, ...result } = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));

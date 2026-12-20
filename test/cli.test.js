@@ -204,3 +204,20 @@ test('an empty execution receipt does not imply the agent requested an observati
   report({ op: 'execute', steps: [], status: 'stale', ms: 12 });
   assert.match(output.mock.calls[0].arguments[0], /no steps executed · stale/);
 });
+
+test('misplaced CLI flags are caught before credentials and private task text is never echoed', () => {
+  for (const args of [
+    ['--keep --replay PRIVATE'],
+    [' --keep --replay PRIVATE'],
+    ['--', '--keep', '--replay', 'PRIVATE'],
+    ['--provider deepseek PRIVATE'],
+  ]) {
+    const result = invoke('--config', sample, ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /outside.*quotes/i);
+    assert.match(result.stderr, /esda --keep --replay "Task"/);
+    assert.doesNotMatch(result.stderr, /PRIVATE|API_KEY|Session /);
+  }
+  const result = invoke('--config', sample, '--resume', '0000000000000000', 'Explain --keep and --replay');
+  assert.match(result.stderr, /DEEPSEEK_API_KEY/);
+});

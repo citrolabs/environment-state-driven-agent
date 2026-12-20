@@ -108,8 +108,8 @@ export async function runAgent(options) {
         correction =
           'No part of the rejected plan ran. ' +
           err.message +
-          (corrections >= 2 ? ' Return exactly one action.' : '');
-        observation = await env.observe(context());
+          (corrections >= 2 ? '\nReturn exactly one action.' : '');
+        observation = await env.observe({ ...context(), correction: true });
         continue;
       }
       corrections = 0;

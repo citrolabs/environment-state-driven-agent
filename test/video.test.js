@@ -16,8 +16,8 @@ function scene(tick, cut = false, patch) {
       pixels.data.fill(value, start, start + w * 4);
     }
   };
-  rect(20, 40, 160, 120, tick % 2 ? 220 : 70);
-  rect(50, 60, 100, 80, cut ? 215 : 55);
+  rect(20, 40, 180, 140, tick % 2 ? 220 : 70);
+  rect(30, 50, 160, 116, cut ? 215 : 55);
   rect(250, 108, 60, 24, 150);
   if (patch) rect(...patch);
   return frame(pixels);
@@ -43,59 +43,22 @@ test('a cut inside a learned video does not cancel an ongoing inference', async 
   assert.deepEqual(result.frames, []);
 });
 
-test('a hard cut blocks the pixel-only check, but two stable reviews dispatch a single click', async () => {
-  const { io, anchor, run } = video([scene(10, true), scene(11, true)]);
-  const original = anchor.heat.slice();
-  const sent = [];
-  io.send = async () => sent.push(io.count);
-  const result = await run();
-  assert.equal(result.status, 'ok');
-  assert.deepEqual(sent, [2]);
-  assert.equal(result.checks.length, 2);
-  assert.equal(guardReason(result.checks[0], true), 'overlay');
-  assert.equal(result.checks[0].regionOutside, 0);
-  assert.equal(result.checks[1].regionOutside, 0);
-  assert.ok(result.checks[0].weighted >= 0.08);
-  assert.ok(original.every((score, i) => score === anchor.heat[i]));
-});
-
-test('a new obstruction, changed button, or identity change between reviews blocks the click', async () => {
-  for (const next of [
-    scene(11, true, [250, 108, 60, 24, 240]),
-    scene(11, true, [279, 119, 2, 2, 240]),
-    scene(11, true, [195, 8, 100, 75, 255]),
-    { ...scene(11, true), page: 'p2' },
+test('a large cut cannot authorize any action through motion shape or additional samples', async () => {
+  for (const cmd of [
+    'click 280 120',
+    'press Enter',
+    'drag 280 120 270 100',
+    'click 280 120 || type content',
   ]) {
-    const { io, run } = video([scene(10, true), next]);
-    const result = await run();
-    assert.equal(result.status, 'stale');
-    assert.equal(result.checks.length, 2);
+    const { io, anchor, run } = video([scene(10, true), scene(11, true)]);
+    const original = anchor.heat.slice();
+    const result = await run(cmd);
+    assert.equal(result.status, 'stale', cmd);
+    assert.equal(result.checks.length, 1);
+    assert.equal(guardReason(result.checks[0]), 'global');
     assert.deepEqual(io.inputs, []);
-  }
-});
-
-test('the environment chooses the final frame after confirming a stable click beside a moving scene', async () => {
-  const { io, run } = video([scene(10, true), scene(11, true)]);
-  const result = await run('click 280 120');
-  assert.equal(result.status, 'ok');
-  assert.deepEqual(result.steps, ['click']);
-  assert.equal(result.checks.length, 2);
-  assert.deepEqual(io.inputs, ['click']);
-  assert.equal(result.changed, false, 'A remote cut is not progress after automatic settling');
-  assert.equal(result.frames.length, 1);
-  assert.equal(result.frames[0].id, io.count);
-});
-
-test('motion alone cannot reset the repeated-click notice or cause a second dispatch', async () => {
-  for (const received of [false, true]) {
-    const after = scene(12, true, received ? [250, 108, 60, 24, 240] : undefined);
-    const { io, run } = video([scene(10, true), scene(11, true), after, after, after]);
-    const result = await run();
-    assert.equal(result.status, 'ok');
-    assert.deepEqual(io.inputs, ['click']);
-    assert.equal(result.changed, received);
-    assert.equal(result.frames.length, 1);
-    assert.equal(result.frames[0].data[(120 * 320 + 280) * 4], received ? 240 : 150);
+    assert.deepEqual(anchor.heat, original);
+    assert.equal(result.frames.at(-1).id, io.count);
   }
 });
 
@@ -108,7 +71,7 @@ test('a video scene cut cannot reopen a terminal decision', async () => {
   }
 });
 
-test('single-click exception excludes the video, other inputs and compound plans', async () => {
+test('the same interruption rule covers controls, keys and compound plans', async () => {
   for (const dsl of [
     'click 90 100',
     'doubleclick 280 120',
@@ -123,35 +86,18 @@ test('single-click exception excludes the video, other inputs and compound plans
   }
 });
 
-test('a small price-sized change away from the button is still significant', async () => {
-  // Only 0.42% of the exterior changes, but it is all in one small label.
-  const label = [245, 20, 20, 12, 255];
-  const { io, run } = video([scene(10, true, label), scene(11, true, label)]);
-  assert.equal((await run()).status, 'stale');
-  assert.deepEqual(io.inputs, []);
+test('a small isolated change away from the target passes even on a moving page', async () => {
+  const { io, run } = video([scene(10, false, [245, 20, 20, 12, 255])]);
+  assert.equal((await run()).status, 'ok');
+  assert.deepEqual(io.inputs, ['click']);
 });
 
-test('a slow cut review cannot turn into an ordinary click on a later frame', async () => {
-  const { io, run } = video([scene(10, true), scene(11)]);
-  const capture = io.capture;
-  io.capture = async () => {
-    const image = await capture();
-    if (io.count === 1) await io.sleep(500);
-    return image;
-  };
-  const result = await run();
-  assert.equal(result.status, 'check_timeout');
-  assert.deepEqual(io.inputs, []);
-});
-
-test('static foreground inside the learned panel is not a distant click target', async () => {
-  // The left side cuts, but the right side and the whole target stay unchanged.
+test('a stable point passes independently of its position inside a moving panel', async () => {
   const { io, run } = video([scene(9, false, [50, 60, 45, 80, 215])]);
   const result = await run('click 145 110');
   assert.equal(result.checks[0].near, 0);
-  assert.equal(result.checks[0].dynamicTarget, false);
-  assert.equal(result.status, 'stale');
-  assert.deepEqual(io.inputs, []);
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(io.inputs, ['click']);
 });
 
 test('a new, shifted or fragmented region cannot explain away changes', async () => {

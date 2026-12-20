@@ -1,6 +1,6 @@
 export class Stop extends Error {}
 
-export async function sendInput(page, { op, args }, check = () => {}) {
+export async function sendInput(page, { op, args }, check = () => {}, prepared) {
   const [x, y, dx, dy] = args;
   const mouse = page.mouse;
   check();
@@ -43,13 +43,9 @@ export async function sendInput(page, { op, args }, check = () => {}) {
       return page.keyboard.insertText(x);
     case 'press':
       return page.keyboard.press(x);
-    case 'back': {
-      // Browser shortcuts may be swallowed by a page. Only the opaque
-      // preceding entry ID is needed; no history content leaves the adapter.
-      const { currentIndex, entries } = await page.cdp('Page.getNavigationHistory');
-      if (currentIndex < 1) throw new Stop('No previous page is available.');
-      return page.cdp('Page.navigateToHistoryEntry', { entryId: entries[currentIndex - 1].id });
-    }
+    case 'back':
+      if (prepared.source) return prepared.source.page.cdp('Page.bringToFront');
+      return page.cdp('Page.navigateToHistoryEntry', { entryId: prepared.entryId });
     default:
       throw new Stop('Unknown action.');
   }
