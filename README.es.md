@@ -93,11 +93,14 @@ Ejecuta `npm run demo` con un modelo simulado. Verás cómo se cancela la solici
 
 ### 2. Configura el navegador y elige un modelo
 
+> [!TIP]
+> Para tareas interactivas en el navegador, recomendamos **DeepSeek Flash** como primera opción y **GPT-6.1 Terra** como segunda. En nuestras pruebas con ESDA hasta ahora, Flash ha tardado menos que los demás modelos en devolver la siguiente acción tras el envío de una captura. Así hay menos tiempo para que cambie la página.
+
 Para probar el ejemplo del navegador, instala [ego lite](https://github.com/citrolabs/ego-lite), termina la configuración del navegador y comprueba que `ego-browser skill` muestre la guía.
 
 Consulta los [requisitos de cada plataforma y la configuración de Windows](docs/platforms.md) para el núcleo y el adaptador del navegador.
 
-Si ya iniciaste sesión en Codex con ChatGPT, puedes omitir las claves. Usa `--provider codex` al ejecutar `doctor` y al iniciar la tarea. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+Si ya iniciaste sesión en Codex con ChatGPT, puedes omitir las claves de API. Para usar Terra, añade `--provider codex --model gpt-6.1-terra` a los comandos de diagnóstico y de ejecución del paso 3. El modelo predeterminado de [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) es GPT-6.3 Astra.
 
 Crea una copia privada de [config.example.json](config.example.json). Si ya tienes un archivo `config.local.json`, edítalo directamente.
 
@@ -131,7 +134,7 @@ Abre **`config.local.json`** en un editor de texto. Elige un proveedor y pega su
 ```
 
 - Para **DeepSeek**, deja `defaultProvider` en `"deepseek"` y rellena `deepseek.apiKey`. El modelo predeterminado es `deepseek-flash`.
-- Para **OpenAI**, cambia `defaultProvider` a `"openai"` y rellena `openai.apiKey`. El modelo predeterminado es `gpt-6.3-astra`.
+- Para **OpenAI**, cambia `defaultProvider` a `"openai"` y rellena `openai.apiKey`. Para usar Terra, cambia `openai.model` a `"gpt-6.1-terra"` y deja `effort` en `"auto"`.
 
 Guarda el archivo. Git ignora este archivo local, que contiene las claves en texto plano. Mantén el archivo de ejemplo libre de credenciales.
 
@@ -155,16 +158,16 @@ La terminal muestra el modelo, el identificador de sesión y los tiempos de cada
 
 Para elegir un proveedor solo para esta ejecución, usa el comando que corresponde a tu clave. Se conservará la configuración predeterminada.
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
 ```
 
 Para ejecutar tu propia tarea, sustituye el texto entre comillas y cambia u omite `--url https://example.com`.

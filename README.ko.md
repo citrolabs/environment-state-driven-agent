@@ -93,11 +93,14 @@ npm ci --ignore-scripts
 
 ### 2. 브라우저 설정 및 모델 선택
 
+> [!TIP]
+> 브라우저에서 조작을 자주 반복하는 작업에는 **DeepSeek Flash**를 가장 먼저 추천합니다. 두 번째 추천 모델은 **GPT-6.1 Terra**입니다. 지금까지 ESDA로 테스트한 결과, 스크린샷을 보낸 뒤 다음 동작을 받기까지 걸리는 시간이 Flash에서 가장 짧아 그사이 페이지가 바뀔 가능성도 줄어듭니다.
+
 브라우저 예제를 실행하려면 [ego lite](https://github.com/citrolabs/ego-lite)를 설치하고 브라우저 설정을 마치세요. `ego-browser skill` 명령으로 안내서가 표시되는지 확인하세요.
 
 핵심 루프와 브라우저 어댑터의 실행 환경 및 Windows 설정은 [플랫폼 안내](docs/platforms.md)를 참고하세요.
 
-ChatGPT 계정으로 Codex에 로그인했다면 API 키 설정을 건너뛸 수 있습니다. `doctor`와 작업 실행 명령에 모두 `--provider codex`를 추가하세요. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+ChatGPT 계정으로 Codex에 로그인했다면 API 키 설정을 건너뛸 수 있습니다. Terra를 사용하려면 3단계의 `doctor`와 작업 실행 명령에 모두 `--provider codex --model gpt-6.1-terra`를 추가하세요. [Codex를 통해 실행할 때](docs/platforms.md#codex-with-chatgpt-sign-in) 기본 모델은 GPT-6.3 Astra입니다.
 
 [config.example.json](config.example.json)을 본인만 읽을 수 있는 파일로 복사하세요. 이미 `config.local.json`이 있다면 해당 파일을 직접 편집하세요.
 
@@ -131,7 +134,7 @@ ChatGPT 계정으로 Codex에 로그인했다면 API 키 설정을 건너뛸 수
 ```
 
 - **DeepSeek**를 사용하려면 `defaultProvider`를 `"deepseek"`로 유지하고 `deepseek.apiKey`를 입력하세요. 기본 모델은 `deepseek-flash`입니다.
-- **OpenAI**를 사용하려면 `defaultProvider`를 `"openai"`로 바꾸고 `openai.apiKey`를 입력하세요. 기본 모델은 `gpt-6.3-astra`입니다.
+- **OpenAI**를 사용하려면 `defaultProvider`를 `"openai"`로 바꾸고 `openai.apiKey`를 입력하세요. Terra를 사용하려면 `openai.model`을 `"gpt-6.1-terra"`로 바꾸고 `effort`는 `"auto"`로 유지하세요.
 
 파일을 저장하세요. Git은 이 로컬 파일을 무시하지만 키는 평문으로 저장됩니다. 예제 파일에는 인증 정보를 넣지 마세요.
 
@@ -155,16 +158,16 @@ npm start -- --rounds 20 --url https://example.com "페이지의 주 제목만 �
 
 이번 실행에만 특정 제공사를 사용하려면 설정한 키에 맞는 명령을 실행하세요. 저장된 기본 설정은 그대로 유지됩니다.
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "페이지의 주 제목만 원문 그대로 알려 주세요."
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "페이지의 주 제목만 원문 그대로 알려 주세요."
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "페이지의 주 제목만 원문 그대로 알려 주세요."
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "페이지의 주 제목만 원문 그대로 알려 주세요."
 ```
 
 다른 작업을 실행하려면 따옴표 안의 문장을 바꾸고 필요에 따라 `--url https://example.com`을 변경하거나 생략하세요.

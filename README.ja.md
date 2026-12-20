@@ -93,11 +93,14 @@ npm ci --ignore-scripts
 
 ### 2. ブラウザーの設定とモデルの選択
 
+> [!TIP]
+> 操作を繰り返すブラウザータスクでは、**DeepSeek Flash** が第一候補、**GPT-6.1 Terra** が第二候補です。これまでの ESDA のテストでは、スクリーンショットを送ってから次の操作が返るまでの時間が最も短かったのは Flash です。応答が速いほど、操作前にページが変わる可能性が低くなります。
+
 ブラウザーの例を試すには、[ego lite](https://github.com/citrolabs/ego-lite) をインストールしてブラウザーの初期設定を済ませ、`ego-browser skill` でガイドが表示されることを確認してください。
 
 コアとブラウザーアダプターの動作環境や Windows の設定については、[対応環境](docs/platforms.md)をご覧ください。
 
-ChatGPT アカウントで Codex にログイン済みの場合、API キーの設定は不要です。`doctor` とタスク実行の両方に `--provider codex` を追加してください。 [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+Codex に ChatGPT アカウントでログイン済みの場合、API キーの設定は不要です。Terra を使うには、手順 3 の `doctor` とタスク実行の両方に `--provider codex --model gpt-6.1-terra` を追加してください。[Codex 経由](docs/platforms.md#codex-with-chatgpt-sign-in)の既定のモデルは GPT-6.3 Astra です。
 
 [config.example.json](config.example.json) を自分だけが読めるようにコピーします。すでに `config.local.json` がある場合は、そのファイルを直接編集してください。
 
@@ -131,7 +134,7 @@ ChatGPT アカウントで Codex にログイン済みの場合、API キーの�
 ```
 
 - **DeepSeek** を使う場合は `defaultProvider` を `"deepseek"` のままにして、`deepseek.apiKey` を入力します。既定のモデルは `deepseek-flash` です。
-- **OpenAI** を使う場合は `defaultProvider` を `"openai"` に変更して、`openai.apiKey` を入力します。既定のモデルは `gpt-6.3-astra` です。
+- **OpenAI** を使う場合は `defaultProvider` を `"openai"` に変更し、`openai.apiKey` を入力します。Terra を使うには、`openai.model` を `"gpt-6.1-terra"` に変更し、`effort` は `"auto"` のままにしてください。
 
 ファイルを保存します。Git はローカル設定ファイルを追跡しませんが、キーは平文で保存されます。サンプルファイルには認証情報を記入しないでください。
 
@@ -155,16 +158,16 @@ npm start -- --rounds 20 --url https://example.com "ページのメイン見出�
 
 今回だけプロバイダーを指定する場合は、設定済みのキーに対応するコマンドを使います。保存した既定値は変わりません。
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "ページのメイン見出しだけを原文のまま返してください。"
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "ページのメイン見出しだけを原文のまま返してください。"
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "ページのメイン見出しだけを原文のまま返してください。"
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "ページのメイン見出しだけを原文のまま返してください。"
 ```
 
 別のタスクを実行するには、引用符内の文章を書き換え、必要に応じて `--url https://example.com` を変更または省略してください。

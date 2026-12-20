@@ -93,11 +93,14 @@ Lancez `npm run demo` pour essayer la boucle avec un modèle simulé. La requêt
 
 ### 2. Configurer le navigateur et choisir un modèle
 
+> [!TIP]
+> Pour les tâches interactives dans le navigateur, nous recommandons en priorité **DeepSeek Flash**, puis **GPT-6.1 Terra**. Lors de nos essais avec ESDA, c’est avec Flash que le délai entre l’envoi d’une capture et la réception de l’action suivante a été le plus court. La page a donc moins de temps pour changer.
+
 Pour essayer l’exemple dans le navigateur, installez [ego lite](https://github.com/citrolabs/ego-lite), terminez la configuration du navigateur et vérifiez que `ego-browser skill` affiche le guide.
 
 Consultez les [prérequis par plateforme et la configuration sous Windows](docs/platforms.md) pour le cœur du projet et l’adaptateur du navigateur.
 
-Si vous utilisez votre compte ChatGPT dans Codex, vous pouvez ignorer la configuration des clés. Ajoutez `--provider codex` à la commande `doctor` et à celle qui lance la tâche. [Codex](docs/platforms.md#codex-with-chatgpt-sign-in)
+Si vous utilisez votre compte ChatGPT dans Codex, vous pouvez ignorer la configuration des clés. Pour utiliser Terra, ajoutez `--provider codex --model gpt-6.1-terra` à la commande `doctor` et à celle qui lance la tâche à l’étape 3. Le modèle par défaut de [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) est GPT-6.3 Astra.
 
 Créez une copie privée de [config.example.json](config.example.json). Si vous disposez déjà d’un fichier `config.local.json`, modifiez-le directement.
 
@@ -131,7 +134,7 @@ Ouvrez **`config.local.json`** dans un éditeur de texte. Choisissez un fourniss
 ```
 
 - Pour **DeepSeek**, conservez la valeur `"deepseek"` de `defaultProvider` et renseignez `deepseek.apiKey`. Le modèle par défaut est `deepseek-flash`.
-- Pour **OpenAI**, attribuez la valeur `"openai"` à `defaultProvider` et renseignez `openai.apiKey`. Le modèle par défaut est `gpt-6.3-astra`.
+- Pour **OpenAI**, attribuez la valeur `"openai"` à `defaultProvider` et renseignez `openai.apiKey`. Pour utiliser Terra, réglez `openai.model` sur `"gpt-6.1-terra"` et laissez `effort` sur `"auto"`.
 
 Enregistrez le fichier. Git ignore le fichier local, qui contient les clés en clair. Ne placez aucun identifiant dans le fichier d’exemple.
 
@@ -155,16 +158,16 @@ Le terminal affiche le modèle, l’identifiant de session et la durée de chaqu
 
 Pour sélectionner un fournisseur pour une seule exécution, utilisez la commande correspondant à votre clé. Le réglage par défaut reste inchangé.
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "Renvoie uniquement le titre principal de la page, sans le traduire."
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "Renvoie uniquement le titre principal de la page, sans le traduire."
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "Renvoie uniquement le titre principal de la page, sans le traduire."
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "Renvoie uniquement le titre principal de la page, sans le traduire."
 ```
 
 Pour lancer votre propre tâche, remplacez le texte entre guillemets et modifiez ou retirez `--url https://example.com`.

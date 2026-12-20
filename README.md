@@ -93,11 +93,14 @@ Run `npm run demo` to try the loop with a scripted model. It needs no browser, A
 
 ### 2. Set up the browser and choose a model
 
+> [!TIP]
+> For interactive browser tasks, we recommend **DeepSeek Flash**, followed by **GPT-6.1 Terra**. In our ESDA runs so far, Flash responded fastest, reducing the chance that the page would change before the agent could act.
+
 For the browser example, install [ego lite](https://github.com/citrolabs/ego-lite), finish browser setup, and check that `ego-browser skill` prints the guide.
 
 See [platform support and Windows setup](docs/platforms.md) for the distinction between the core and the browser adapter.
 
-**Use your ChatGPT plan through Codex (experimental).** With [ChatGPT sign-in](https://learn.chatgpt.com/docs/auth) active in Codex, you can skip API key setup. Add `--provider codex` to both commands in step 3, starting with `npm start -- doctor --provider codex`. This route defaults to GPT-6.3 Astra with `low` reasoning effort and requires a compatible [Codex app server](https://learn.chatgpt.com/docs/app-server). To resume a Terra session, add `--model gpt-6.1-terra`. [Setup details](docs/platforms.md#codex-with-chatgpt-sign-in).
+**Use your ChatGPT plan through Codex (experimental).** If you’ve [signed in with ChatGPT](https://learn.chatgpt.com/docs/auth) in Codex, you can skip API key setup. To use Terra, run `npm start -- doctor --provider codex --model gpt-6.1-terra` and add the same two flags to the first browser task in step 3. Codex defaults to GPT-6.3 Astra with `low` reasoning effort. See [setup and app server requirements](docs/platforms.md#codex-with-chatgpt-sign-in).
 
 **Use an API key.** Create a private copy of [config.example.json](config.example.json). If you already have `config.local.json`, edit it directly.
 
@@ -131,7 +134,7 @@ Open **`config.local.json`** in a text editor. Choose one provider and paste its
 ```
 
 - **DeepSeek** — Keep `defaultProvider` set to `"deepseek"` and fill in `deepseek.apiKey`. The model is `deepseek-flash`.
-- **OpenAI** — Change `defaultProvider` to `"openai"` and fill in `openai.apiKey`. The model is `gpt-6.3-astra`.
+- **OpenAI** — Change `defaultProvider` to `"openai"` and fill in `openai.apiKey`. To use Terra, set `openai.model` to `"gpt-6.1-terra"` and leave `effort` on `"auto"`.
 
 Save the file. Git ignores this local file, which stores keys in plaintext. Keep the example file empty of credentials.
 
@@ -155,16 +158,16 @@ The terminal prints the model, a session ID and round timings. ego lite opens [e
 
 To select a provider for one run, use the command that matches your key. This leaves your saved default unchanged.
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "Return only the main heading as written."
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "Return only the main heading as written."
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "Return only the main heading as written."
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "Return only the main heading as written."
 ```
 
 For your own task, replace the quoted text and change or omit `--url https://example.com`.

@@ -93,11 +93,14 @@ npm ci --ignore-scripts
 
 ### 2. 配置浏览器并选择模型
 
+> [!TIP]
+> 浏览器任务需要频繁交互时，首选 **DeepSeek Flash**，其次是 **GPT-6.1 Terra**。在我们目前的 ESDA 测试中，Flash 响应最快。从发送截图到收到下一步动作，间隔越短，页面就越不容易在这期间发生变化。
+
 要运行浏览器示例，请安装 [ego lite](https://github.com/citrolabs/ego-lite)，完成浏览器初始化，并确认在终端运行 `ego-browser skill` 能看到使用指南。
 
 核心循环和浏览器适配器各自的运行要求及 Windows 配置方法见[平台说明](docs/platforms.md)。
 
-**通过 Codex 使用 ChatGPT 订阅（实验性）。** 如果你已在 Codex 中[使用 ChatGPT 登录](https://learn.chatgpt.com/docs/auth)，可以跳过密钥设置。在第 3 步的检查和任务命令中都加上 `--provider codex`，先运行 `npm start -- doctor --provider codex`。这条通道默认使用 GPT-6.3 Astra，推理档位为 `low`。恢复之前的 Terra 会话时，请加上 `--model gpt-6.1-terra`。[查看配置说明](docs/platforms.md#codex-with-chatgpt-sign-in)。
+**通过 Codex 使用 ChatGPT 订阅（实验性）。** 如果你已在 Codex 中[使用 ChatGPT 登录](https://learn.chatgpt.com/docs/auth)，可以跳过密钥设置。要使用 Terra，请在第 3 步的 `doctor` 和任务命令中都加上 `--provider codex --model gpt-6.1-terra`。这条通道默认使用 GPT-6.3 Astra，推理档位为 `low`。[查看配置说明](docs/platforms.md#codex-with-chatgpt-sign-in)。
 
 **使用 API 密钥。** 复制[示例配置](config.example.json)，创建仅在本机使用的文件。如果已有 `config.local.json`，直接编辑即可。
 
@@ -131,7 +134,7 @@ npm ci --ignore-scripts
 ```
 
 - **使用 DeepSeek**，保留 `"defaultProvider": "deepseek"`，填写 `deepseek` 下的 `apiKey`。默认模型是 `deepseek-flash`。
-- **使用 OpenAI**，改为 `"defaultProvider": "openai"`，填写 `openai` 下的 `apiKey`。默认模型是 `gpt-6.3-astra`。
+- **使用 OpenAI**，将 `defaultProvider` 改为 `"openai"`，填写 `openai.apiKey`。要使用 Terra，请将 `openai.model` 改为 `"gpt-6.1-terra"`，`effort` 保持 `"auto"`。
 
 保存文件即可。Git 会忽略本地配置，但密钥以明文保存，请妥善保管，别填进示例文件。
 
@@ -155,16 +158,16 @@ npm start -- --rounds 20 --url https://example.com "只返回页面主标题的�
 
 如果想临时指定服务商，按已填写的密钥任选一条命令。文件里的默认设置会保持不变。
 
-**DeepSeek**
+**DeepSeek Flash**
 
 ```sh
-npm start -- --provider deepseek --rounds 20 --url https://example.com "只返回页面主标题的原文。"
+npm start -- --provider deepseek --model deepseek-flash --rounds 20 --url https://example.com "只返回页面主标题的原文。"
 ```
 
-**OpenAI**
+**GPT-6.1 Terra (OpenAI API)**
 
 ```sh
-npm start -- --provider openai --rounds 20 --url https://example.com "只返回页面主标题的原文。"
+npm start -- --provider openai --model gpt-6.1-terra --rounds 20 --url https://example.com "只返回页面主标题的原文。"
 ```
 
 换成自己的任务时，修改引号里的文字，并按需替换或去掉 `--url https://example.com`。
