@@ -1,7 +1,7 @@
 <h1 align="center">Agent piloté par l’état de son environnement</h1>
 
 <p align="center">
-  <strong>Et si l’environnement lui-même pouvait déclencher la prochaine décision ?</strong>
+  <strong>Un changement dans l’environnement peut déclencher la prochaine décision.</strong>
 </p>
 
 <p align="center">
@@ -20,30 +20,31 @@
   <a href="docs/adapters.md">Adaptateurs</a>
 </p>
 
-**ESDA est un framework généraliste pour créer des agents qui réagissent aux changements de leur environnement.** Le navigateur en est le premier exemple.
+**ESDA est un framework généraliste pour créer des agents qui reçoivent des mises à jour de l’état de leur environnement.** L’automatisation du navigateur en est le premier exemple.
 
-Dans une boucle classique, un message de l’utilisateur ou le résultat d’un outil déclenche le prochain appel au modèle. Avec ESDA, l’agent continue d’observer son environnement pendant que le modèle prépare sa réponse. **Un changement d’état peut déclencher une nouvelle décision avant même que cette réponse n’arrive.**
+Un message de l’utilisateur ou le résultat d’un outil peut déclencher un appel au modèle. Avec ESDA, **un changement dans l’environnement peut déclencher un nouvel appel avant même que la réponse précédente n’arrive.**
 
-> **L’utilisateur fixe l’objectif. L’environnement déclenche une décision. Le modèle choisit une action et les outils l’exécutent.**
+L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) peut écouter les événements ou relever l’état à intervalles réguliers, indépendamment du modèle. L’agent reçoit automatiquement les mises à jour, sans avoir à interroger périodiquement l’environnement ni à appeler un outil pour savoir ce qui a changé.
+
+> **L’utilisateur fixe l’objectif. L’adaptateur détecte le changement. ESDA transmet le nouvel état. L’agent décide de la suite.**
 
 ```text
-   … [1] [2] [3] …
- Observation continue ━━━━ Changement d’état ━━━━▶   Le modèle décide
-          ▲                                                 ┃
-          ┃                                                 ┃
-          ┃                                                 ▼
-     Nouvel état      ◀━━ Résultat de l’action ━━━ Les outils agissent
+     [1] [2] [3] …
+ L’adaptateur surveille ────── Nouvel état ───────▶ L’agent reçoit l’état
+           ▲                                                  │
+           │                                                  ▼
+     Environnement      ◀── Les outils agissent ───    L’agent décide
 ```
 
-La fonction `runAgent` relie un modèle et un [adaptateur d’environnement](docs/adapters.md#add-an-environment) au sein de la [boucle principale](src/core/loop.js). L’adaptateur définit ce que l’agent peut observer, les changements qui justifient une nouvelle décision et la façon de valider puis d’exécuter les actions. Une observation peut contenir du texte, des images ou les deux. Dans la [démonstration hors ligne](examples/offline.js), un autre camion occupe le quai que le modèle envisage d’utiliser. Ce seul changement déclenche une nouvelle décision. Un seul ordre est envoyé.
+Dans la [démonstration hors ligne](examples/offline.js), un autre camion occupe le quai A pendant que le modèle envisage de l’utiliser. L’adaptateur signale le changement avant que le modèle réponde. La [boucle principale](src/core/loop.js) de `runAgent` annule la requête en cours et transmet au modèle l’objectif initial et la liste actualisée des quais libres. Un seul ordre est envoyé pour diriger le camion vers le quai B.
 
 ## Le navigateur comme premier exemple
 
-La fonction `runBrowser` s’appuie sur cette même boucle pour piloter le navigateur à partir des seules captures d’écran. Imaginez que la page vous redirige pendant que le modèle cherche où cliquer. ESDA annule la requête en cours et envoie une nouvelle capture avec le même objectif et le même historique de conversation. [Le modèle peut alors prendre une nouvelle décision sans attendre la réponse précédente.](docs/architecture.md#watching-during-inference)
+Avec `runBrowser`, l’adaptateur du navigateur capture régulièrement l’écran en local pendant que le modèle décide où cliquer. Le modèle reçoit une sélection de captures. Les images intermédiaires utilisées pour la surveillance restent sur la machine.
 
-Une redirection peut interrompre l’inférence. Pour les changements visuels ordinaires sur une même page, le navigateur vérifie la cible juste avant d’agir.
+Imaginez que la page vous redirige avant que le modèle réponde. L’adaptateur signale que la capture précédente est périmée. ESDA annule la requête en cours et [en lance une autre](docs/architecture.md#watching-during-inference) avec la nouvelle capture, le même objectif et l’historique des échanges retenus. L’agent reçoit cette mise à jour sans avoir à cliquer ni à envoyer de commande `wait` ou `screenshot`.
 
-Les résultats des outils restent essentiels. Après chaque série d’actions, le modèle voit quelles étapes ont été exécutées et ce qui s’affiche à l’écran. Il peut alors décider de continuer ou de terminer la tâche.
+Une bannière animée sur la même page laisse généralement l’inférence se poursuivre. L’adaptateur vérifie la cible du clic juste avant de l’envoyer. Après chaque série d’actions, la requête suivante inclut une nouvelle capture et un compte rendu des étapes exécutées ou ignorées.
 
 Pour produire des [données d’entraînement pour les modèles qui analysent les interfaces graphiques en continu](#entre-deux-captures-décran), vous pouvez déployer ESDA sur votre propre infrastructure et développer un enregistreur local qui synchronise les images avec les événements du clavier et de la souris.
 
@@ -146,7 +147,7 @@ Executed 1/3 · click 420 96
 Skipped · type (step 2) || press Enter
 ```
 
-Le modèle peut réévaluer la situation sans répéter le clic. Il renvoie `done` avec sa réponse pour terminer ou `ask` pour passer la main à une personne. ESDA autorise deux frappes consécutives sur les [touches de navigation](docs/actions.md#navigation-keys). Avant la troisième, le modèle doit revoir l’écran et prendre une nouvelle décision.
+Le modèle peut réévaluer la situation sans répéter le clic. Il renvoie `done` avec sa réponse pour terminer ou `ask` pour passer la main à une personne. Après deux frappes consécutives sur les [touches de navigation](docs/actions.md#navigation-keys), ESDA transmet une nouvelle capture au modèle pour qu’il décide si une troisième frappe est nécessaire.
 
 - **Identité de la page.** Un changement de page, d’onglet ou de zone visible peut invalider une décision en cours. Les tours annulés ne figurent pas dans la conversation.
 - **Mouvement.** La comparaison locale des images permet de repérer les mouvements récurrents, par exemple une vidéo. Avant d’envoyer une action, le pilote vérifie la page active et les pixels autour de la cible du clic.
@@ -157,7 +158,7 @@ Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-dé
 
 ## Entre deux captures d’écran
 
-Les deux captures montrent un bouton **Enregistrer**. Sur quelques images intermédiaires, son libellé passe brièvement à **Enregistré**. Ce bref changement permet à l’agent de savoir que le premier clic a fonctionné.
+Imaginez que le modèle reçoive deux captures où le bouton indique **Enregistrer**. Entre les deux, le libellé **Enregistré** apparaît brièvement. Si ces images restent sur la machine, cette confirmation ne parvient pas au modèle. Le compte rendu indique que le clic a été envoyé. À elles seules, les deux captures ne permettent pas de savoir si l’enregistrement a réussi.
 
 Votre enregistreur pourrait conserver toutes les images échantillonnées avant la sélection des images clés. Une [chronologie commune](docs/architecture.md#from-keyframes-to-streaming-observations) montrerait les propositions du modèle, les actions reçues par le navigateur et les changements à l’écran. Un **modèle qui analyse les interfaces graphiques en continu** pourrait apprendre, à partir de ces séquences, quand agir, quand attendre et comment vérifier le résultat d’une action.
 
@@ -189,10 +190,11 @@ La deuxième commande est réservée aux tâches en pause. Remplacez `SESSION_ID
 | `--keep`           | Laisse l’onglet de résultat ouvert en cas de réussite                                                                                    |
 | `--replay`         | Enregistre une chronologie HTML consultable hors ligne avec les images envoyées au modèle, ses propositions, les contrôles et les durées |
 | `--single`         | Limite le modèle à une action par tour                                                                                                   |
+| `--no-watch`       | Désactive les captures pendant l’inférence. Les vérifications avant chaque action restent actives                                        |
 | `--rounds N`       | Réduit le nombre de requêtes de cette exécution dans la limite du budget cumulé                                                          |
 | `--inline-images`  | Intègre les images à la requête DeepSeek sans créer de fichiers temporaires sur le serveur                                               |
 | `--directory PATH` | Change le répertoire de stockage des sessions, par défaut `~/.esda`                                                                      |
-| `--help`           | Affiche toutes les options, dont celles de détection des mouvements et de surveillance pendant l’inférence                               |
+| `--help`           | Affiche toutes les options de la CLI                                                                                                     |
 
 Les limites se cumulent sur toutes les reprises d’une même tâche, avec un maximum de **500 requêtes au modèle, 1 250 entrées et 30 minutes d’exécution active**. Les nouvelles tentatives et les annulations comptent aussi. Une pause renvoie le code de sortie 2. La CLI affiche la durée et la consommation de jetons ainsi que, si les données sont disponibles, le taux de succès du cache et le coût estimé des requêtes DeepSeek Flash.
 

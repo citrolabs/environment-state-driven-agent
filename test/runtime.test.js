@@ -51,6 +51,7 @@ test('replay escapes untrusted text and a resume restores exact observations wit
   assert.doesNotMatch(journal, /private|script|base64/i);
   const html = readFileSync(first.replay, 'utf8');
   assert.match(html, /&lt;script&gt;private/);
+  assert.match(html, /alt="Model input frame 1"/);
   assert.doesNotMatch(html, /<script>private/);
   const bytes = readFileSync(join(dir, 'replay', '1.model.webp'));
   assert.equal(statSync(join(dir, 'resume', 'context.json')).mode & 0o777, 0o600);

@@ -7,6 +7,7 @@ export interface ModelFrame {
   webp: Buffer;
   pointer?: [number, number];
 }
+/** A snapshot that the environment adapter supplies for a decision. */
 export interface Observation {
   text?: string;
   frames?: ModelFrame[];
@@ -71,7 +72,9 @@ export interface Receipt<O extends Observation> {
 }
 export interface Environment<O extends Observation = Observation, A extends Action = Action> {
   instructions: string;
+  /** The core calls this method for the initial state or when a fresh snapshot is needed. */
   observe(context: Context & { start?: boolean; resume?: boolean }): Promise<O>;
+  /** Signal a state change during inference without waiting for a model action. */
   watch?(
     context: Context & { observation: O; ended: AbortSignal; invalidate(): void },
   ): Promise<{ status: string; observation?: O }>;
@@ -171,6 +174,7 @@ export class EgoDriver implements BrowserDriver {
 }
 interface BrowserSettings {
   url?: string;
+  /** Enable the browser adapter’s watcher during inference. Preflight checks run either way. */
   monitor?: boolean;
   keep?: boolean;
   single?: boolean;

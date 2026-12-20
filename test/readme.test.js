@@ -31,3 +31,14 @@ test('each guide demonstrates the same cancellation and checks setup before the 
     assert.doesNotMatch(text, /Final level 3/);
   }
 });
+
+test('every guide connects automatic state updates to the adapter contract and browser controls', () => {
+  for (const name of guides) {
+    const text = read(name);
+    const intro = text.split(/^## /m)[0];
+    assert.ok(intro.includes('docs/adapters.md#add-an-environment'), name);
+    assert.ok(intro.includes('examples/offline.js'), name);
+    assert.ok(text.includes('docs/architecture.md#watching-during-inference'), name);
+    assert.match(text, /\| `--no-watch`\s*\|/, name);
+  }
+});

@@ -112,8 +112,8 @@ export function captureMessage({ reason, png, device }) {
   return 'Could not capture the viewport';
 }
 
-// An explicit wait observes a change against the original baseline, even if
-// that change happened while the model was generating its reply.
+// For an explicit wait, the browser adapter compares against the original
+// baseline so it can detect changes that occurred during inference.
 export async function waitForFrame(io, mode, base, target, first) {
   if (typeof mode === 'number') {
     await io.sleep(mode);

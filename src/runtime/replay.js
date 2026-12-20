@@ -36,8 +36,8 @@ function section(round, data, dir) {
   const status = execute.status ?? (invalid ? 'invalid' : (response.status ?? 'interrupted'));
   const images = request.frames.map(({ id, width, height }) => {
     const file = `${id}.model.webp`;
-    if (!existsSync(join(dir, file))) return '<p>Observation unavailable</p>';
-    return `<a href="${file}"><img loading="lazy" width="${width}" height="${height}" alt="Observation ${id}" src="${file}"></a>`;
+    if (!existsSync(join(dir, file))) return '<p>Model input image unavailable</p>';
+    return `<a href="${file}"><img loading="lazy" width="${width}" height="${height}" alt="Model input frame ${id}" src="${file}"></a>`;
   });
   const checks = (execute.checks ?? []).map((check) => {
     const link = (file, label) => (existsSync(join(dir, file)) ? ` · <a href="${file}">${label}</a>` : '');

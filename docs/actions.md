@@ -16,9 +16,9 @@ One reply is a batch of up to eight actions separated by `||`. Use lowercase ver
 | `press Enter`                         | Press one allowed key or chord                                                                                |
 | `open https://example.com/`           | Navigate to a full HTTP(S) address without credentials                                                        |
 | `back`                                | Navigate to the previous entry                                                                                |
-| `wait`                                | Observe a change and wait for the screen to settle                                                            |
+| `wait`                                | Have the browser adapter wait for a change and a stable frame, subject to a timeout                           |
 | `wait 500`                            | Wait a fixed 1–5000 milliseconds                                                                              |
-| `screenshot`                          | Keep an intermediate image. Limit two per batch                                                               |
+| `screenshot`                          | Include an intermediate frame in the next model request. Limit two per batch                                  |
 | `done The heading is Example Domain.` | Finish and return an answer                                                                                   |
 | `ask Please sign in.`                 | Pause and hand control to a person                                                                            |
 
@@ -30,7 +30,9 @@ All arguments are validated before dispatch. A batch has a 4,096-character ceili
 scroll 580 430 down 360 || wait 180 || screenshot || scroll 580 430 down 360
 ```
 
-The last observation is automatic. Model history retains at most 25 turns of images, each with up to two intermediate views and one final view. If a request would exceed the inline byte budget, older image groups are omitted first.
+The browser adapter supplies the final screenshot automatically. In a batch, `wait` controls when execution continues and `screenshot` selects an additional intermediate image. Neither command is required for the adapter to [signal changes during inference](architecture.md#watching-during-inference).
+
+Model history retains at most 25 turns of images, each with up to two intermediate views and one final view. If a request would exceed the inline byte budget, older image groups are omitted first.
 
 Input delivery is ordered. It cannot be rolled back. A later step can fail even after the entire batch passed the parser. Tab, Shift+Tab, Enter and a context menu require another decision before further inputs. A changed screen can interrupt a batch between inputs. Wait and screenshot never bypass the next check.
 
@@ -44,11 +46,11 @@ Use at most **two consecutive navigation keys**. Arrow keys, `Home`, `End`, `Pag
 
 A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. Waits and screenshots neither count nor reset the sequence. Other inputs end it and keep their usual checks. Before pressing Enter after navigation, for example, ESDA checks the screen against the model image.
 
-Use a sequence only when the next key is predictable. A new dialog on the same page could receive the remaining keys. Use `--single` to inspect each result before deciding again.
+Use a sequence only when the next key is predictable. A new dialog on the same page could receive the remaining keys. With `--single`, ESDA supplies the model with a fresh screenshot after each action.
 
 ### Execution receipts
 
-After each batch, the next decision gets the latest image and a receipt in proposal order. For a four-key proposal, the receipt can look like this.
+After a batch, ESDA sends the latest screenshot and a receipt in proposal order with the next model request. For a four-key proposal, the receipt can look like this.
 
 ```text
 Executed 2/4 · press ArrowDown || press ArrowLeft
@@ -56,7 +58,7 @@ Skipped · press ArrowUp || press ArrowRight
 Observation required after 2 consecutive navigation keys. Reassess using the latest image.
 ```
 
-An executed input was dispatched. The image shows its effect. A skipped step was never dispatched and will not run automatically. Coordinates refer to the original model image. The receipt identifies typed text and URLs by their step number in the previous proposal to avoid repeating private content.
+An executed input was dispatched. The model can check the screenshot for visible effects, though brief changes may be absent. A skipped step was never dispatched and will not run automatically. Coordinates refer to the original model image. The receipt identifies typed text and URLs by their step number in the previous proposal to avoid repeating private content.
 
 ## Text
 

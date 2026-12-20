@@ -1,6 +1,6 @@
 // The watcher and model share a deadline, but have independent stop signals.
-// A settled model drains the watcher first. A changed page revokes the model
-// immediately, even if its transport delivers a late response after abort.
+// When the adapter invalidates a snapshot, the core cancels the pending
+// request. A late response cannot override the replacement state.
 export async function infer(model, args, watch) {
   const cancel = new AbortController();
   const ended = new AbortController();
@@ -8,7 +8,7 @@ export async function infer(model, args, watch) {
   const start = performance.now();
   const duration = () => Math.round(performance.now() - start);
   // The worker may spend another few captures preparing a replacement.
-  // Revoke the model as soon as the first notification arrives.
+  // Cancel the request as soon as the first notification arrives.
   let cancelledAt;
   const invalidate = () => {
     cancelledAt ??= duration();

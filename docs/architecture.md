@@ -1,29 +1,46 @@
 # Architecture
 
-The user sets the goal. During an active task, the environment can trigger the next decision in two ways. After execution, it returns a fresh observation and a receipt. During inference, it can invalidate the current observation and supply a replacement before any action runs. In both cases, the model keeps the original goal and accepted conversation history.
+The environment adapter tracks the state of the task. The core delivers selected state updates to the agent. The model decides how to act on the input it receives. It can make that decision without issuing a command to check for changes.
 
 ```mermaid
-flowchart LR
-  U[User] -->|Goal| C[Core loop]
-  E[Environment] -->|Initial observation| C
-  E -->|State change during inference| C
-  C -->|Task and history| M[Model adapter]
-  M -->|Proposal| C
-  C -->|Parsed batch| E
-  E -->|Observation and receipt after execution| C
-  C -.-> S[Local session and optional replay]
+sequenceDiagram
+  participant E as Environment
+  participant A as Environment adapter
+  participant C as ESDA core
+  participant M as Model
+  C->>A: Request initial state
+  A->>C: Available bays A and B
+  C->>M: Goal and available bays
+  Note over A,M: The first request is still in flight
+  E->>A: Another truck takes bay A
+  A->>C: Invalidate the pending decision
+  C-->>M: Cancel the first request
+  A->>C: Only B is free
+  C->>M: Same goal, updated state
+  M->>C: Dispatch to B
+  C->>A: Validate and execute
+  A->>E: Dispatch once
+  A->>C: Receipt and updated state
+  C->>M: Assignment to B confirmed
+  M->>C: Done
 ```
+
+In the [offline demo](../examples/offline.js), the truck arriving at A is an external event. It triggers the second request before the agent has sent a single action. The receipt for the dispatch to B then triggers the third request. These two paths can coexist in one task.
 
 ## Watching during inference
 
-The [core](../src/core/inference.js) starts the model request and the environment watcher together. The browser uses two sampling intervals, both best effort. Capture time and scheduling can stretch them.
+The [core loop](../src/core/loop.js) calls the adapter’s `observe()` method to get the initial state. While a model request is pending, the core can run the adapter’s optional `watch()` method. The adapter can listen for events or sample the environment. It decides which changes make the current decision obsolete.
 
-| Phase                         | Target interval | What the sample decides                                                         |
+The adapter calls `invalidate()` to signal a change. The [core](../src/core/inference.js) aborts the pending request immediately. Once the adapter supplies a fresh observation, the core starts a **new request** with the original goal, accepted history and any outstanding feedback. Each call receives a fixed snapshot. Updates arrive in subsequent calls. Even if the cancelled request returns late, its reply cannot cause an action or enter the conversation. Cancelled attempts count toward the request budget.
+
+The browser adapter uses two sampling intervals. Both are best effort. Capture time and scheduling can stretch them.
+
+| Phase                         | Target interval | What the browser adapter checks                                                 |
 | ----------------------------- | --------------- | ------------------------------------------------------------------------------- |
 | Model request in flight       | 250 ms          | Has the page, tab or viewport changed? Can recurring motion be learned locally? |
 | Selecting a replacement frame | 100 ms          | Has the new view settled enough to send?                                        |
 
-When the page changes, the watcher invalidates the old request before selecting a replacement. The first changed frame becomes the baseline for the next comparison. This lets ESDA begin a fresh decision without waiting for the old response. A late reply cannot trigger any input. A cancelled attempt still counts toward the request budget.
+The browser adapter keeps monitoring samples local. A redirect can invalidate a pending request. The first changed frame provides a baseline for the next comparison, and the adapter selects a replacement screenshot for the next request. With `--no-watch`, the browser skips this monitoring during inference. Initial screenshots, post-action updates and preflight checks still run.
 
 Ordinary pixel changes on the same page take a different path. A video can change on every sample while a nearby button stays put. The [executor](../src/browser/execute.js) waits for the proposed coordinates and checks the actual target before dispatch. The [sampling code](../src/browser/vision.js) bounds the settling period so a moving page cannot block observation indefinitely.
 
@@ -43,7 +60,7 @@ Consider this hypothetical recording of a save operation.
   Browser                     +-- click sent
 ```
 
-A and B look alike. The intermediate frames show a transition through _Saving..._ and _Saved_. With only the two keyframes, the outcome may remain ambiguous. A click receipt confirms dispatch. The intermediate images supply evidence about how the application responded.
+The model receives A and B. Both show _Save_. A click receipt confirms that the browser received the input. Only the local sequence contains _Saving..._ and _Saved_, so the model cannot use that confirmation unless the adapter includes it in an update.
 
 If you build a recorder for your own deployment, you can retain each sampled frame before filtering. Use a shared monotonic clock for frame capture, keyframe selection, model request and cancellation, proposal, individual input dispatch and application feedback. Keeping proposals separate from actual inputs is essential. If a three-step plan stops after one click, only the click belongs in the executed trajectory.
 
@@ -61,16 +78,16 @@ This is a research direction for streaming GUI models. The existing [replay](../
 
 ## Acceptance criteria
 
-- In the [offline demo](../examples/offline.js), another truck takes bay A while a decision is pending. The watcher cancels that request. The same goal and an updated observation lead to one dispatch to B. A third request verifies the receipt. No browser, credentials or network are required.
+- In the [offline demo](../examples/offline.js), another truck takes bay A while a decision is pending. The adapter signals a change and the core cancels that request. The same goal and an updated observation lead to one dispatch to B. A third request verifies the receipt. No browser, credentials or network are required.
 - `esda doctor` checks local readiness without submitting tasks or revealing secrets. If the first observation fails, the CLI must not suggest resuming a session without a saved checkpoint.
 - A text-only environment runs against the core without a browser. Only its parser can turn model output into actions. A rejected batch dispatches zero inputs. A truncated answer is never executed.
-- A watch may cancel an in-flight decision. Cancelled input and late output never enter history. Requests still count, and undelivered feedback survives. The model may see older images but may only target the current one.
+- An adapter can invalidate a pending decision without a model action. The discarded observation and any late response stay out of history. Requests still count, and undelivered feedback survives. The model may see older images but may only target the current one.
 - Preserve every accepted message. After accepted turns 25, 40, 55 and so on, clear images from the earliest 15 remaining turns. Multiple images in a turn expire together. A separate payload limit can omit additional groups.
 - OpenAI Responses, OpenAI Chat Completions and DeepSeek Chat Completions share an observation contract. Each adapter must correctly encode the current screenshot and history, reject refusals, and surface truncation, missing usage and transport errors. No credentials or provider error bodies enter events.
 - Both built-in providers request non-reasoning operation on every turn. OpenAI defaults to [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) with [effort `none`](https://developers.openai.com/api/docs/guides/reasoning) in both Responses and Chat Completions. DeepSeek sends [`thinking.type` set to `disabled`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/). Never retry a rejected request with those settings removed.
 - Browser actions are parsed atomically, then executed in order. The worker records intent and a receipt around each input. If a later step fails, retain the actual prefix. Never replay it automatically.
 - Native screenshots remain unmarked. Only the model copy is resized and annotated. Guard page identity, viewport, time, global changes and local targets. A scroll origin specifies a region, so it has no point-target guard. One fresh decision after an overlay interruption may ignore the overlay signal on its first input only. Terminal answers skip pixel checks and retain ownership checks.
-- Allow two consecutive navigation keys across redraws. Before a third, return a fresh observation and discard the remaining steps. Include the executed prefix and skipped suffix in the next model request. Check pixels on entry and again against the model image when switching to another input. Check ownership, page identity, navigation entry, viewport and freshness before every press. Passive observations never authorize the next target.
+- Allow two consecutive navigation keys across redraws. Before a third, return a fresh observation and discard the remaining steps. Include the executed prefix and skipped suffix in the next model request. Check pixels on entry and again against the model image when switching to another input. Check ownership, page identity, navigation entry, viewport and freshness before every press. Frames sampled for monitoring never authorize the next target.
 - New browser tasks use a private directory. Resume restores history and cumulative budgets, requires explicit verification after an unconfirmed input and checks the active page. Success removes recovery content. Only opt-in replays contain unredacted proposals and screenshots.
 - A Chrome adapter is reserved. Selecting it fails before reading credentials, opening a session or launching a browser.
 

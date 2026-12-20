@@ -73,8 +73,8 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
       if (op === 'screenshot') remember(observation.frame);
       if (!['stable', 'fixed'].includes(observation.status))
         return result(observation.status, observation.frame);
-      // Only an explicit model observation may leave early. Guard and watch
-      // samples stay local, even while the rest of this batch is in progress.
+      // An explicit screenshot can be prepared for the next request while
+      // execution continues. Frames used for monitoring and checks stay local.
       if (op === 'screenshot' && i + 1 < plan.length) io.checkpoint?.(observation.frame, pointer);
       continue;
     }

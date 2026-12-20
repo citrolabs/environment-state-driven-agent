@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { InvalidPlan, runAgent } from 'environment-state-driven-agent/core';
 
-// Only the environment can change the loading bays. The model sees a text snapshot.
+// The adapter reports changes independently. Each model call receives a text snapshot.
 const free = new Set(['A', 'B']);
 let assigned;
 const snapshot = () => ({ text: JSON.stringify({ free: [...free], assigned }) });
@@ -18,7 +18,7 @@ const environment = {
     await delay(250);
     if (ended.aborted) return { status: 'quiet' };
     free.delete('A');
-    console.log('  Change     Bay A is now occupied by another truck.');
+    console.log('  Adapter    Bay A is now occupied by another truck.');
     invalidate();
     return { status: 'stale', observation: snapshot() };
   },
@@ -63,7 +63,7 @@ const result = await runAgent({
   rounds: 3,
   onEvent(event) {
     if (event.op === 'response' && event.status === 'stale')
-      console.log('  Watcher    Cancelled the pending request. No input sent.');
+      console.log('  Core       Cancelled the pending request. No input sent.');
   },
 });
 console.log('  Result     ' + result.message);

@@ -1,7 +1,7 @@
 <h1 align="center">Environment State Driven Agent</h1>
 
 <p align="center">
-  <strong>What if the environment itself could trigger the next decision?</strong>
+  <strong>A change in the environment can trigger the next decision.</strong>
 </p>
 
 <p align="center">
@@ -20,35 +20,36 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-**ESDA is a general-purpose framework for building agents that respond to changes in their environment.** Browser automation is the first example.
+**ESDA is a general-purpose framework for agents that receive state updates from their environment.** Browser automation is the first example.
 
-In a typical agent loop, a user message or a tool result starts the next model call. With ESDA, the agent can keep observing its environment while the model thinks. **A change in state can trigger a new decision before the current answer arrives.**
+A user message or a tool result can trigger a model call. With ESDA, **a change in the environment can trigger a new call while the previous one is still in flight.**
 
-> **The user sets the goal. The environment triggers a decision. The model chooses the action. Tools carry it out.**
+An [environment adapter](docs/adapters.md#add-an-environment) can listen for events or sample state independently of the model. The agent receives relevant updates automatically, without polling the environment or calling a tool to check for changes.
+
+> **The user sets the goal. The adapter detects a change. ESDA delivers the new state. The agent decides how to act.**
 
 ```text
- … [1] [2] [3] …
-  Observe state   ━━━━━━ State changes ━━━━━━▶  Model decides
-        ▲                                             ┃
-        ┃                                             ┃
-        ┃                                             ▼
-  Updated state   ◀━━━━━━ Action result ━━━━━━    Tools act
+    [1] [2] [3] …
+ Adapter tracks state ────── State update ──────▶  Agent receives state
+          ▲                                                  │
+          │                                                  ▼
+     Environment      ◀─────── Tools act ──────── Agent chooses an action
 ```
 
-The [core loop](src/core/loop.js) connects a model to an [environment adapter](docs/adapters.md#add-an-environment) through `runAgent`. The adapter defines what the agent can observe, which changes call for a new decision, and how to validate and execute actions. Observations can be text, images, or both. In the [offline demo](examples/offline.js), a truck takes the loading bay the model is considering. That change alone triggers a new decision. Only one dispatch goes through.
+In the [offline demo](examples/offline.js), the model is about to send a truck to bay A when another truck takes the spot. The adapter signals the change before the model replies. The [core loop](src/core/loop.js) in `runAgent` cancels the pending request and sends the updated list of free bays with the original goal. The agent sends the truck to bay B. Only one dispatch goes through.
 
 ## How the loop works in a browser
 
-The `runBrowser` helper uses the same loop to operate a browser from screenshots alone. Suppose the page redirects while the model is deciding where to click. ESDA cancels the old request and sends a fresh screenshot with the same goal and conversation history. [The next decision starts without waiting for the old answer.](docs/architecture.md#watching-during-inference)
+With `runBrowser`, the browser adapter samples the screen locally while the model is deciding where to click. The model receives selected screenshots. The intermediate monitoring frames stay local.
 
-If a banner animates on the same page, the request can continue. ESDA checks the proposed click target just before sending the input.
+Suppose the page redirects before the model replies. The adapter signals that the old screenshot is out of date. ESDA cancels the pending request and [starts a new one](docs/architecture.md#watching-during-inference) with the new screenshot, the same goal and the accepted conversation history. No click, `wait` or `screenshot` command is needed to trigger this update.
 
-Tool results still matter. After a batch of actions, the model sees which steps ran and what the screen looks like now. It can then decide whether to continue or finish.
+A rotating banner on the same page usually leaves the request uninterrupted. The adapter checks the proposed click target just before dispatch. After a batch, the next model call includes a fresh screenshot and a receipt showing which steps ran and which were skipped.
 
 To generate [training data for streaming GUI models](#what-happens-between-two-screenshots), you can deploy ESDA on your own infrastructure and build a local recorder that aligns screen frames with keyboard and mouse events.
 
 > [!NOTE]
-> **ESDA is still experimental.** On long tasks, ESDA keeps the conversation text but removes older screenshots from the model’s context. The agent may then miss details that appeared only in those images, such as a price it saw several pages earlier. On tasks that require complex reasoning, it may repeat ineffective actions or draw the wrong conclusions.
+> **ESDA is still experimental.** On long tasks, ESDA keeps the conversation text but removes older screenshots from the model’s context. The agent may then lose details that appeared only in those images, such as a price on an earlier page. On tasks that require complex reasoning, it may repeat ineffective actions or draw the wrong conclusions.
 >
 > Before ESDA is ready for commercial deployment, we need to improve how it retains information and recovers from errors. We also need to verify that it works reliably and safely under real-world conditions.
 
@@ -146,7 +147,7 @@ Executed 1/3 · click 420 96
 Skipped · type (step 2) || press Enter
 ```
 
-The model can reassess without repeating the click. It can return `done` with an answer or `ask` to hand control to a person. For [navigation keys](docs/actions.md#navigation-keys), ESDA allows two consecutive presses before requiring a fresh decision for a third.
+The model can reassess without repeating the click. It can return `done` with an answer or `ask` to hand control to a person. After two consecutive [navigation keys](docs/actions.md#navigation-keys), ESDA sends a fresh screenshot so the model can decide whether to press a third.
 
 - **Page identity.** Navigation, a tab switch or a viewport change can invalidate an in-flight decision. A cancelled turn stays out of the conversation.
 - **Motion.** Local comparisons identify recurring motion such as a video. Before dispatch, the driver checks the active page and the pixels around each click target.
@@ -157,7 +158,7 @@ See the [action reference](docs/actions.md) for scrolling, dragging, text entry 
 
 ## What happens between two screenshots?
 
-Both screenshots show a **Save** button. In the frames between them, its label briefly changes to **Saved**. Those few frames tell the agent that the first click worked.
+Imagine the model receives two screenshots. Both show **Save**. Between them, the button briefly reads **Saved**. If those frames stay local, the model misses that confirmation. The receipt tells it that the click was sent. The two screenshots alone leave the outcome uncertain.
 
 Your recorder could save each sampled frame before keyframe selection. A [shared timeline](docs/architecture.md#from-keyframes-to-streaming-observations) would show what the model proposed, which actions the browser received, and how the screen changed. A **streaming GUI model** trained on these sequences could learn when to act, when to wait, and how to tell whether an action worked.
 
@@ -189,10 +190,11 @@ Run the second command only for a paused task. Reuse the same provider, endpoint
 | `--keep`           | Keep the result tab after success                                                    |
 | `--replay`         | Write an offline HTML timeline with exact model images, proposals, checks and timing |
 | `--single`         | Limit the model to one action per turn                                               |
+| `--no-watch`       | Disable browser sampling during inference. Checks before input still run             |
 | `--rounds N`       | Shorten this run within the cumulative budget                                        |
 | `--inline-images`  | Send DeepSeek images inline instead of uploading temporary files                     |
 | `--directory PATH` | Change the local session root from `~/.esda`                                         |
-| `--help`           | List all options, including motion and inference monitoring controls                 |
+| `--help`           | List all CLI options                                                                 |
 
 A task allows **500 model attempts, 1,250 inputs and 30 active minutes** across resumptions. Retries and cancellations count. A pause exits with code 2. The CLI reports elapsed time, usage, cache hits when available and an estimated DeepSeek Flash cost for requests with pricing data.
 

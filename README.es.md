@@ -1,7 +1,7 @@
 <h1 align="center">Agente guiado por el estado del entorno</h1>
 
 <p align="center">
-  <strong>¿Y si el propio entorno pudiera desencadenar la siguiente decisión?</strong>
+  <strong>Un cambio en el entorno puede desencadenar la siguiente decisión.</strong>
 </p>
 
 <p align="center">
@@ -20,30 +20,31 @@
   <a href="docs/adapters.md">Adaptadores</a>
 </p>
 
-**ESDA es un marco de desarrollo de propósito general para crear agentes que reaccionan a los cambios de su entorno.** El navegador es nuestro primer ejemplo.
+**ESDA es un marco de desarrollo de propósito general para agentes que reciben actualizaciones del estado de su entorno.** El primer ejemplo es la automatización del navegador.
 
-En un agente típico, un mensaje del usuario o el resultado de una herramienta inicia la siguiente llamada al modelo. Con ESDA, el agente sigue observando el entorno mientras el modelo prepara su respuesta. **Un cambio de estado puede desencadenar una nueva decisión incluso antes de que llegue esa respuesta.**
+Un mensaje del usuario o el resultado de una herramienta pueden iniciar una llamada al modelo. Con ESDA, **un cambio en el entorno puede iniciar otra llamada incluso antes de que llegue la respuesta anterior.**
 
-> **El usuario fija el objetivo. El entorno desencadena la decisión. El modelo elige una acción y las herramientas la ejecutan.**
+El [adaptador de entorno](docs/adapters.md#add-an-environment) puede escuchar eventos o tomar muestras del estado de forma independiente del modelo. El agente recibe las actualizaciones automáticamente, sin tener que consultar el entorno periódicamente ni invocar una herramienta para averiguar qué ha cambiado.
+
+> **El usuario fija el objetivo. El adaptador detecta el cambio. ESDA entrega el nuevo estado. El agente decide cómo actuar.**
 
 ```text
-     … [1] [2] [3] …
-   Observar el estado    ━━━━ Cambia el estado ━━━━━▶    El modelo decide
-            ▲                                                    ┃
-            ┃                                                    ┃
-            ┃                                                    ▼
-   Estado actualizado    ◀━━━━━━━━ Resultado ━━━━━━━━ Actúan las herramientas
+     [1] [2] [3] …
+ El adaptador supervisa ─────── Nuevo estado ────────▶ El agente recibe el estado
+           ▲                                                       │
+           │                                                       ▼
+        Entorno         ◀── Las herramientas actúan ──      El agente decide
 ```
 
-La función `runAgent` conecta un modelo y un [adaptador de entorno](docs/adapters.md#add-an-environment) en el [bucle principal](src/core/loop.js). El adaptador define qué puede observar el agente, qué cambios requieren una nueva decisión y cómo validar y ejecutar las acciones. Las observaciones pueden incluir texto, imágenes o ambos. En la [demostración sin conexión](examples/offline.js), otro camión ocupa el muelle que el modelo está considerando. Ese cambio basta para iniciar una nueva decisión. Solo se envía una orden.
+En la [demostración sin conexión](examples/offline.js), otro camión ocupa el muelle A mientras el modelo lo está considerando. El adaptador notifica el cambio antes de que el modelo responda. El [bucle principal](src/core/loop.js) de `runAgent` cancela la solicitud en curso y envía al modelo el objetivo original con la lista actualizada de muelles libres. Se envía una sola orden para dirigir el camión al muelle B.
 
 ## El navegador como primer ejemplo
 
-La función `runBrowser` usa ese mismo bucle para controlar el navegador a partir de capturas de pantalla. Imagina que la página te redirige a otra mientras el modelo decide dónde hacer clic. ESDA cancela la solicitud en curso y envía una captura nueva con el mismo objetivo e historial de conversación. [El modelo puede tomar la siguiente decisión sin esperar la respuesta anterior.](docs/architecture.md#watching-during-inference)
+Con `runBrowser`, el adaptador del navegador captura la pantalla localmente a intervalos regulares mientras el modelo decide dónde hacer clic. El modelo recibe una selección de capturas. Los fotogramas intermedios de supervisión se quedan en el equipo.
 
-Una redirección puede interrumpir la inferencia. Si solo cambia el aspecto de la misma página, el navegador comprueba el objetivo justo antes de actuar.
+Imagina que la página te redirige a otra antes de que el modelo responda. El adaptador avisa de que la captura anterior ya no es válida. ESDA cancela la solicitud en curso e [inicia otra](docs/architecture.md#watching-during-inference) con la captura nueva, el mismo objetivo y el historial de turnos aceptados. El agente recibe esta actualización sin tener que hacer clic ni enviar los comandos `wait` o `screenshot`.
 
-Los resultados de las herramientas siguen siendo importantes. Tras cada lote de acciones, el modelo comprueba qué pasos se ejecutaron y cómo quedó la pantalla. Con esa información decide si debe continuar o terminar.
+Una animación en la misma página normalmente permite que la inferencia continúe. El adaptador comprueba el destino del clic justo antes de enviarlo. Tras cada lote de acciones, la siguiente solicitud incluye una captura actualizada y un informe de los pasos ejecutados y omitidos.
 
 Para generar [datos de entrenamiento para modelos que procesan interfaces gráficas en tiempo real](#qué-ocurre-entre-dos-capturas-de-pantalla), puedes desplegar ESDA en tu infraestructura y crear un sistema de grabación local que sincronice los fotogramas con los eventos del teclado y del ratón.
 
@@ -146,7 +147,7 @@ Executed 1/3 · click 420 96
 Skipped · type (step 2) || press Enter
 ```
 
-El modelo puede reevaluar la situación sin repetir el clic. Devuelve `done` con una respuesta para terminar o `ask` para ceder el control a una persona. ESDA permite dos pulsaciones consecutivas de [teclas de navegación](docs/actions.md#navigation-keys). Antes de la tercera, el modelo debe observar de nuevo la pantalla y tomar otra decisión.
+El modelo puede reevaluar la situación sin repetir el clic. Devuelve `done` con una respuesta para terminar o `ask` para ceder el control a una persona. Tras dos pulsaciones consecutivas de [teclas de navegación](docs/actions.md#navigation-keys), ESDA envía una nueva captura para que el modelo decida si hace falta una tercera.
 
 - **Identidad de la página.** Una navegación, un cambio de pestaña o un cambio en el área visible pueden invalidar una decisión en curso. Los turnos cancelados quedan fuera de la conversación.
 - **Movimiento.** ESDA compara fotogramas localmente para detectar movimientos recurrentes, como los de un vídeo. Antes de enviar una acción, el controlador comprueba la página activa y los píxeles alrededor del punto de clic.
@@ -157,7 +158,7 @@ Consulta la [guía de acciones](docs/actions.md) para desplazarte, arrastrar, in
 
 ## ¿Qué ocurre entre dos capturas de pantalla?
 
-En ambas capturas aparece el botón **Guardar**. Durante unos pocos fotogramas intermedios, la etiqueta cambia a **Guardado**. Ese breve mensaje indica que el primer clic funcionó.
+Imagina que el modelo recibe dos capturas y en ambas aparece **Guardar**. Entre las dos, el botón muestra brevemente **Guardado**. Si esos fotogramas se quedan en el equipo, el modelo no recibe la confirmación. El informe indica que se envió el clic, pero las dos capturas por sí solas no permiten saber si se guardaron los cambios.
 
 Tu propio sistema de grabación podría conservar todos los fotogramas antes de seleccionar los más relevantes. Una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) mostraría qué propuso el modelo, qué acciones recibió el navegador y cómo cambió la pantalla. Un **modelo de interfaz gráfica que procesa imágenes en flujo continuo** podría aprender de estas secuencias cuándo actuar, cuándo esperar y cómo comprobar el efecto de una acción.
 
@@ -189,10 +190,11 @@ Usa el segundo comando solo si la tarea está en pausa. Sustituye `SESSION_ID` p
 | `--keep`           | Mantiene abierta la pestaña de resultados al terminar con éxito                                                           |
 | `--replay`         | Guarda en HTML una cronología local con las imágenes enviadas al modelo, sus propuestas, las comprobaciones y los tiempos |
 | `--single`         | Limita cada turno a una sola acción                                                                                       |
+| `--no-watch`       | Desactiva las capturas durante la inferencia. Se mantienen las comprobaciones previas a cada acción                       |
 | `--rounds N`       | Reduce el número de solicitudes de esta ejecución dentro del límite acumulado                                             |
 | `--inline-images`  | Incluye las imágenes en la propia solicitud a DeepSeek sin subir archivos temporales                                      |
 | `--directory PATH` | Cambia el directorio de las sesiones, que por defecto es `~/.esda`                                                        |
-| `--help`           | Muestra todas las opciones, incluidos los controles de movimiento y de observación durante la inferencia                  |
+| `--help`           | Muestra todas las opciones de la CLI                                                                                      |
 
 Cada tarea permite **500 solicitudes al modelo, 1250 entradas y 30 minutos de ejecución activa** en total, aunque la reanudes varias veces. Los reintentos y las cancelaciones cuentan. Una pausa devuelve el código de salida 2. La CLI muestra el tiempo transcurrido y el consumo de tokens. Cuando dispone de los datos necesarios, también muestra la tasa de aciertos de caché y el coste estimado de DeepSeek Flash.
 

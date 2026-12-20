@@ -1,7 +1,7 @@
 {
   "name": "environment-state-driven-agent",
   "version": "0.1.0",
-  "description": "A general-purpose Node.js framework for agents that respond to changes in their environment.",
+  "description": "A Node.js framework that delivers environment updates to agents and can trigger a new decision during inference.",
   "type": "module",
   "license": "MIT",
   "engines": {

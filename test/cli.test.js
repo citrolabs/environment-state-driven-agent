@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readKey } from '../src/runtime/credentials.js';
+import { report } from '../src/runtime/report.js';
 
 const cli = fileURLToPath(new URL('../bin/esda.js', import.meta.url));
 // Isolate every invocation from developer credentials and local model preferences.
@@ -29,6 +30,7 @@ test('CLI validates options before opening a task or prompting for credentials',
   assert.equal(help.status, 0);
   assert.match(help.stdout, /ego lite/);
   assert.match(help.stdout, /500/);
+  assert.match(help.stdout, /--no-watch\s+Disable browser sampling during inference/);
   const misuse = invoke('doctor', '--config', sample, '--resume', '0000000000000000');
   assert.equal(misuse.status, 1);
   assert.match(misuse.stderr, /doctor cannot resume/i);
@@ -196,3 +198,9 @@ test(
     assert.match(run('--resume', empty).stderr, /no saved checkpoint/i);
   },
 );
+
+test('an empty execution receipt does not imply the agent requested an observation', (t) => {
+  const output = t.mock.method(console, 'error', () => {});
+  report({ op: 'execute', steps: [], status: 'stale', ms: 12 });
+  assert.match(output.mock.calls[0].arguments[0], /no steps executed · stale/);
+});

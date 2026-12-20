@@ -2,11 +2,11 @@
 
 [Home](../README.md) · [Architecture](architecture.md) · [Public types](../src/index.d.ts)
 
-The loop accepts two collaborators. A model proposes text. An environment owns the observation and decides which proposals are valid. Neither receives a reference to the other.
+The environment adapter decides when the state has changed enough to require a new decision. The core delivers the update to the model, which proposes actions. The adapter validates and executes them. The model and environment receive no direct reference to each other.
 
 ## Add a model
 
-A model is an async function. The runtime passes the same instructions on each turn, the original goal, accepted history, current text and frames, a cancellation signal and a timing record. Only the latest observation can authorize a new action.
+A model is an async function. The runtime passes the same instructions on each turn, the original goal, accepted history, current text and frames, a cancellation signal and a timing record. These inputs form a snapshot for one decision. If the adapter invalidates it, the core cancels the call and supplies fresh input in a new call.
 
 ```js
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,7 +20,7 @@ const model = async ({ text, signal }) => {
 };
 ```
 
-See [the runnable example](../examples/offline.js) for the matching environment. An observation such as `{"free":["A","B"]}` lets the model choose A. If another truck takes A while the model is deciding, the watcher calls `invalidate()` and returns `{"free":["B"]}`. The next decision uses that observation and the same goal.
+See [the runnable example](../examples/offline.js) for the matching environment. An observation such as `{"free":["A","B"]}` lets the model choose A. If another truck takes A while the model is deciding, the environment adapter calls `invalidate()` and returns a replacement observation containing `{"free":["B"]}`. The next decision uses that observation and the same goal.
 
 - Return `{ text, truncated?, usage? }`. Count each token once. If usage is unavailable, omit it. Mark partial outputs as truncated even when the visible prefix looks valid.
 - Respect the signal and never retry an action yourself. Throw an error with `retry: true` for a transient transport failure. Only include public, fixed error messages.
@@ -30,20 +30,28 @@ See [the runnable example](../examples/offline.js) for the matching environment.
 
 ## Add an environment
 
-Implement the [Environment interface](../src/index.d.ts) and pass it to `runAgent`. The core does not import image codecs, browser SDKs or transport code.
+Implement the [Environment interface](../src/index.d.ts) and pass it to `runAgent`. The core calls `observe()` to obtain a snapshot when needed. The agent receives the state as text, images or both. Monitoring is optional. Implement `watch()` if the environment can change in a way that calls for another decision while a request is still pending.
 
-| Method                                | Contract                                                                                                                                                    |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `observe(context)`                    | Return current text, images or both. Additional fields stay local to the environment                                                                        |
-| `parse(text, observation, options)`   | Validate the full proposal synchronously. Throw `InvalidPlan` with a safe correction on failure                                                             |
-| `execute(plan, observation, context)` | Recheck the state, dispatch in order and return a receipt. `steps` lists the completed prefix                                                               |
-| `isInput(action)`                     | Optional classification for the input budget. By default every action counts                                                                                |
-| `plannedInputs(plan)`                 | Optional upper bound on inputs that can actually run. Use it when a deterministic rule cuts a batch short. Actual charges still follow the receipt          |
-| `watch(context)`                      | Optional. Call `invalidate()` as soon as the proposal is obsolete. Return a replacement observation or let the core observe again. Stop when `ended` aborts |
-| `pause(context)`                      | Optional handoff to a person                                                                                                                                |
-| `finish(context)`                     | Optional cleanup. Return a new observation if state changed before finalization                                                                             |
+| Method                                | Contract                                                                                                                                           |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observe(context)`                    | Return current text, images or both. Additional fields stay local to the environment                                                               |
+| `parse(text, observation, options)`   | Validate the full proposal synchronously. Throw `InvalidPlan` with a safe correction on failure                                                    |
+| `execute(plan, observation, context)` | Recheck the state, dispatch in order and return a receipt. `steps` lists the completed prefix                                                      |
+| `isInput(action)`                     | Optional classification for the input budget. By default every action counts                                                                       |
+| `plannedInputs(plan)`                 | Optional upper bound on inputs that can actually run. Use it when a deterministic rule cuts a batch short. Actual charges still follow the receipt |
+| `watch(context)`                      | Optional. Monitor the state during inference and signal when the current input becomes obsolete                                                    |
+| `pause(context)`                      | Optional handoff to a person                                                                                                                       |
+| `finish(context)`                     | Optional cleanup. Return a new observation if state changed before finalization                                                                    |
 
 Return `{ status: 'done', message, steps: [] }` when the task has actually finished. Return `ask` or `blocked` with a message to pause. Other receipts carry a new observation and optional feedback. A proposal without an execution receipt is never proof of delivery.
+
+### Delivering a state update
+
+The core starts `watch()` alongside a pending model call. The agent can receive the update without requesting a check or executing a tool.
+
+1. Listen for an event or compare samples locally. If the model finishes first, stop monitoring when `ended` aborts and return `{ status: 'quiet' }`.
+2. If a change invalidates the model’s input, call `invalidate()` immediately. The core aborts the old request. Finish preparing the replacement state even if `ended` fires during this step. Respect the task’s `signal` throughout.
+3. Return `{ status: 'stale', observation }`. If you omit `observation`, the core calls `observe()` to obtain a fresh snapshot. The model receives that snapshot on the next call.
 
 ## Add a browser driver
 

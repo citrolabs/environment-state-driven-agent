@@ -6,7 +6,9 @@ export function report(event) {
     const upload = n?.uploadMs == null ? '' : ' · upload ' + n.uploadMs + ' ms · reused ' + n.reused;
     console.error('#' + round + ' · model ' + status + ' · ' + ms + ' ms' + upload);
   } else if (op === 'execute') {
-    console.error('  ' + (event.steps.join(' → ') || 'observe') + ' · ' + status + ' · ' + ms + ' ms');
+    console.error(
+      '  ' + (event.steps.join(' → ') || 'no steps executed') + ' · ' + status + ' · ' + ms + ' ms',
+    );
   } else if (op === 'invalid') console.error('  Rejected · ' + event.reason);
   else if (op === 'retry') console.error('  Retry in ' + event.delay + ' ms');
 }

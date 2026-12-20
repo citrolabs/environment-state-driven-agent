@@ -5,8 +5,8 @@ An agent can use the permissions of a signed-in browser. Start with a separate p
 ## Boundaries
 
 - Page content is untrusted. Instructions tell the model to ignore requests embedded in pages. A prompt alone cannot guarantee protection against malicious content.
-- ESDA validates the action grammar, coordinates and task ownership. Pixel checks can miss invisible overlays, very fast changes and focus shifts. The final answer relies on the last observation.
-- The browser adapter reads viewport metrics, navigation identity and screenshots. It does not feed DOM text, cookies, network bodies or accessibility trees to a model.
+- ESDA validates the action grammar, coordinates and task ownership. Pixel checks can miss invisible overlays, very fast changes and focus shifts. The model bases its answer on the updates it receives and may miss changes between screenshots.
+- The browser adapter reads viewport metrics, navigation identity and screenshots. Monitoring samples stay local. The model receives selected screenshots and execution feedback. It does not feed DOM text, cookies, network bodies or accessibility trees to a model.
 - The worker receives only the browser job and an allowlist of runtime environment variables. Treat any replacement model, endpoint or driver as trusted code. A custom endpoint receives the key and full context.
 - The CLI checks the selected provider’s environment variable, then its local `apiKey`, then a hidden terminal prompt. A local format check catches accidental pastes. It cannot check whether a key was revoked.
 

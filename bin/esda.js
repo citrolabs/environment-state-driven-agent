@@ -27,7 +27,7 @@ const help = `ESDA · Environment State Driven Agent
   --url URL          Start on this HTTP(S) page
   --rounds N         Request limit for this run, 1–${limits.requests}
   --single           One action per decision
-  --no-watch         Disable observation during inference
+  --no-watch         Disable browser sampling during inference
   --no-motion        Disable motion learning
   --keep             Leave the result tab open on success
   --replay           Keep full decisions and screenshots on disk
