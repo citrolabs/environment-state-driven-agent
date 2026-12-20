@@ -58,7 +58,7 @@ export class EgoDriver {
     return this.call('watch', args);
   }
 
-  async call(op, { anchor, signal, ended, invalidate, request = randomUUID(), ...args } = {}) {
+  async call(op, { anchor, signal, interrupt, ended, invalidate, request = randomUUID(), ...args } = {}) {
     signal?.throwIfAborted();
     const dir = await mkdtemp(join(tmpdir(), 'esda-'));
     // A normal model completion stops sampling cooperatively. Killing the
@@ -68,6 +68,9 @@ export class EgoDriver {
     try {
       if (ended?.aborted) return { status: 'quiet', samples: 0 };
       ended?.addEventListener('abort', end, { once: true });
+      // A live update is a cooperative stop. Preserve the receipt of any input already in flight.
+      if (interrupt?.aborted) end();
+      else interrupt?.addEventListener('abort', end, { once: true });
       const timeout = AbortSignal.timeout(65000);
       const job = {
         ...args,
@@ -110,6 +113,7 @@ export class EgoDriver {
     } finally {
       clearInterval(notification);
       ended?.removeEventListener('abort', end);
+      interrupt?.removeEventListener('abort', end);
       // Also revokes the worker's permission to continue after host cancellation.
       await rm(dir, { recursive: true, force: true, maxRetries: 2 });
     }

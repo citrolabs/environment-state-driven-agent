@@ -205,7 +205,7 @@ Skipped · type (step 2) || press Enter
 
 ## 进阶配置
 
-| 服务商                                                | 默认模型                                                                       | 环境变量           | 关闭思考的请求参数                                                                                                                                     |
+| 服务商                                                | 默认模型                                                                       | 认证方式           | 关闭思考的请求参数                                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                              |
 | OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses 使用 `reasoning.effort = "low"`，Chat Completions 使用 `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
@@ -215,6 +215,17 @@ Skipped · type (step 2) || press Enter
 - 密钥优先读取所选服务商的环境变量，其次读取本地文件。两处都没填时，终端会提示隐藏输入。
 - 可按服务商配置 `model`、`effort`、`timeoutMs`，或通过 `--model`、`--effort`、`--timeout-ms` 临时指定。`auto` 会为 Astra 选择 `low`，为 Terra 选择 `none`。单次请求默认限时 60 秒，超时后最多重试两次，每次都会重新获取画面。
 - OpenAI 默认使用 Responses。加上 `--api chat` 可切换到 Chat Completions。使用 `--provider openai --api chat --base-url https://your-host.example/v1` 时，请确认服务可信。它会收到密钥、任务和截图。
+
+## 运行中插话或换任务
+
+在 macOS 或 Linux 上另开一个终端，把 `SESSION_ID` 换成启动时打印的编号。第一条命令追加要求，第二条替换目标并清空模型对话历史。
+
+```sh
+npm start -- --steer SESSION_ID "把步长调小一点。"
+npm start -- --steer SESSION_ID --replace "停止移动，描述现在的画面。"
+```
+
+ESDA 会取消还在推理的旧请求，在每次浏览器输入前检查新指令。已派发的动作无法撤回，任务预算继续累计。[语音客户端](docs/adapters.md#send-live-instructions)可以通过 `onReady` 或 `sendMessage` 传入最终确认的文本。
 
 ## 暂停、恢复与回放
 

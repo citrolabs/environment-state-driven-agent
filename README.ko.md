@@ -205,7 +205,7 @@ Skipped · type (step 2) || press Enter
 
 ## 고급 설정
 
-| 제공사                                                | 기본 모델                                                                      | 환경 변수          | 추론 모드 설정                                                                                                                                   |
+| 제공사                                                | 기본 모델                                                                      | 인증 방식          | 추론 모드 설정                                                                                                                                   |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                        |
 | OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses는 `reasoning.effort = "low"`, Chat Completions는 `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
@@ -215,6 +215,17 @@ Skipped · type (step 2) || press Enter
 - 선택한 제공사의 환경 변수가 로컬 키보다 우선합니다. 둘 다 없으면 터미널에서 키를 요청하며 입력 내용은 표시하지 않습니다.
 - 제공사별로 `model`, `effort`, `timeoutMs`를 설정하거나 `--model`, `--effort`, `--timeout-ms`를 사용하세요. `auto`에서는 Astra에 `low`, Terra에 `none`을 적용합니다. 기본 제한 시간은 60초이며 시간 초과 시 새 화면으로 최대 두 번 재시도합니다.
 - OpenAI는 기본적으로 Responses를 사용합니다. Chat Completions를 사용하려면 `--api chat`을 지정하세요. `--provider openai --api chat --base-url https://your-host.example/v1`로 지정한 엔드포인트에 API 키, 작업 내용, 스크린샷이 전송됩니다. 신뢰할 수 있는 엔드포인트만 사용하세요.
+
+## 실행 중인 작업 변경하기
+
+macOS 또는 Linux에서 다른 터미널을 열고 `SESSION_ID`를 실제 세션 ID로 바꾸세요. 첫 번째 명령은 지시를 추가합니다. 두 번째 명령은 목표를 바꾸고 모델의 대화 기록을 지웁니다.
+
+```sh
+npm start -- --steer SESSION_ID "이동 간격을 줄여 줘."
+npm start -- --steer SESSION_ID --replace "움직임을 멈추고 현재 화면을 설명해 줘."
+```
+
+이미 보낸 입력과 누적 사용량은 유지됩니다. [음성 클라이언트](docs/adapters.md#send-live-instructions)에서 `onReady` 또는 `sendMessage`로 확정된 텍스트를 보낼 수 있습니다.
 
 ## 일시 정지와 재개 및 기록 확인
 

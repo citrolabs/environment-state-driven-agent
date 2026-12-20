@@ -205,16 +205,27 @@ L’option intégrée `--replay` enregistre une sélection de captures, les rép
 
 ## Configuration avancée
 
-| Fournisseur                                           | Modèle par défaut                                                              | Variable d’environnement | Paramètre de raisonnement                                                                                                                                |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`       | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                |
-| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`         | [`reasoning.effort = "low"` pour Responses et `reasoning_effort = "low"` pour Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
-| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | Compte ChatGPT           | `low`                                                                                                                                                    |
+| Fournisseur                                           | Modèle par défaut                                                              | Authentification   | Paramètre de raisonnement                                                                                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                                |
+| OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [`reasoning.effort = "low"` pour Responses et `reasoning_effort = "low"` pour Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+| [Codex](docs/platforms.md#codex-with-chatgpt-sign-in) | `gpt-6.3-astra`                                                                | Compte ChatGPT     | `low`                                                                                                                                                    |
 
 - L’interface en ligne de commande (CLI) lit `config.local.json` dans le répertoire d’installation d’ESDA. Utilisez `--config PATH` pour choisir un autre fichier.
 - La variable d’environnement du fournisseur choisi est prioritaire sur la clé locale. Si aucune des deux n’est renseignée, la CLI vous demande la clé et masque votre saisie.
 - Réglez `model`, `effort` et `timeoutMs` par fournisseur ou utilisez `--model`, `--effort` et `--timeout-ms`. Avec `auto`, Astra utilise `low` et Terra utilise `none`. Chaque tentative est limitée à 60 secondes par défaut. ESDA peut réessayer deux fois avec une nouvelle capture.
 - Pour OpenAI, ESDA utilise Responses par défaut. Passez `--api chat` pour utiliser Chat Completions. Un serveur personnalisé indiqué avec `--provider openai --api chat --base-url https://your-host.example/v1` reçoit la clé API, la tâche et les captures. Utilisez uniquement des serveurs de confiance.
+
+## Modifier une tâche en cours
+
+Dans un autre terminal sous macOS ou Linux, remplacez `SESSION_ID` par l’identifiant de session. La première commande précise la tâche. La seconde remplace l’objectif et efface l’historique du modèle.
+
+```sh
+npm start -- --steer SESSION_ID "Réduis la taille des pas."
+npm start -- --steer SESSION_ID --replace "Arrête le mouvement et décris la vue actuelle."
+```
+
+Les actions déjà envoyées restent effectives et les compteurs restent cumulés. Un [client vocal](docs/adapters.md#send-live-instructions) peut transmettre le texte final via `onReady` ou `sendMessage`.
 
 ## Suspendre, reprendre et examiner une tâche
 

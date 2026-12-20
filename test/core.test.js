@@ -228,3 +228,131 @@ test('cancellation after a response retains its usage and active time without di
     costNanoCny: 1300000,
   });
 });
+
+test('a live clarification supersedes a pending decision even without a watcher or cooperative model', async () => {
+  let send,
+    round = 0,
+    frame = 0,
+    old;
+  const events = [];
+  const result = await runAgent({
+    goal,
+    environment: { ...counter(), observe: async () => ({ text: 'frame ' + ++frame }) },
+    onReady(control) {
+      send = control.send;
+    },
+    onEvent: (e) => events.push(e),
+    initial: { notice: 'Sent once.' },
+    async model(input) {
+      if (++round === 1) {
+        old = input.signal;
+        assert.equal(send('  '), false);
+        queueMicrotask(() => {
+          send('Keep this page');
+          send('Read only');
+        });
+        return new Promise(() => {});
+      }
+      assert.ok(old.aborted);
+      assert.deepEqual(input.history, []);
+      assert.equal(input.goal, goal);
+      assert.match(input.text, /frame 2.*Sent once\..*Keep this page.*Read only/s);
+      return { text: 'report' };
+    },
+  });
+  assert.equal(result.requests, 2);
+  assert.equal(result.inputs, 0);
+  assert.equal(send('Too late'), false);
+  assert.equal(events.find((e) => e.op === 'response').status, 'steered');
+  assert.doesNotMatch(JSON.stringify(events), /Read only/);
+});
+
+test('replace clears previous context while keeping costs and a confirmed partial receipt in the journal', async () => {
+  let send,
+    turn = 0,
+    observations = 0;
+  const environment = counter();
+  const events = [];
+  environment.observe = async () => ({ text: 'fresh ' + ++observations });
+  const original = environment.execute;
+  environment.execute = async (plan, observation, ctx) => {
+    if (plan[0].op === 'report') return original(plan);
+    assert.equal(ctx.interrupt.aborted, false);
+    send('Correction to previous goal');
+    send('Count only', { replace: true });
+    send('Be brief');
+    assert.ok(ctx.interrupt.aborted);
+    return { status: 'interrupted', steps: ['increment'], notice: 'Old receipt' };
+  };
+  const result = await runAgent({
+    goal,
+    environment,
+    onReady: (control) => {
+      send = control.send;
+    },
+    onEvent: (e) => events.push(e),
+    model: async ({ text, goal: task, history }) => {
+      if (++turn === 1) return { text: 'increment', usage: { total: 12 } };
+      assert.equal(task, 'Count only');
+      assert.deepEqual(history, []);
+      assert.match(text, /fresh 2.*Be brief/s);
+      assert.doesNotMatch(text, /previous goal/);
+      return { text: 'report' };
+    },
+  });
+  assert.equal(result.inputs, 1);
+  assert.equal(result.tokens.total, 12);
+  assert.equal(result.requests, 2);
+  assert.deepEqual(events.find((e) => e.op === 'execute').steps, ['increment']);
+});
+
+test('steering wins over an old terminal answer while a watcher drains and on the last request', async () => {
+  let send, saved;
+  const environment = counter();
+  environment.watch = async ({ ended }) => {
+    await new Promise((resolve) => ended.addEventListener('abort', resolve, { once: true }));
+    send('New goal', { replace: true });
+    return { status: 'quiet' };
+  };
+  environment.execute = () => assert.fail('late proposal');
+  const result = await runAgent({
+    goal,
+    environment,
+    rounds: 1,
+    onReady: (control) => {
+      send = control.send;
+    },
+    save: (s) => {
+      saved = s;
+    },
+    model: () =>
+      new Promise((resolve) => setImmediate(() => resolve({ text: 'report', usage: { total: 15 } }))),
+  });
+  assert.equal(result.status, 'paused');
+  assert.equal(result.tokens.total, 15);
+  assert.equal(saved.goal, 'New goal');
+  assert.deepEqual(saved.history, []);
+  assert.equal(saved.requests, 1);
+});
+
+test('updates cancel pending retry delays and preserve the new instruction through a rejected plan', async () => {
+  let send,
+    round = 0;
+  const result = await runAgent({
+    goal,
+    environment: counter(),
+    onReady: (control) => {
+      send = control.send;
+    },
+    onEvent(e) {
+      if (e.op === 'retry') send('Check the count');
+    },
+    async model(input) {
+      if (++round === 1) throw Object.assign(Error('temporary'), { retry: true, delay: 60000 });
+      assert.match(input.text, /Check the count/);
+      return { text: round === 2 ? 'invalid' : 'report' };
+    },
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(result.requests, 3);
+});

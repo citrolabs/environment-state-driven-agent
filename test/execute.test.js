@@ -605,3 +605,20 @@ test('only actual changes under an explicit point affect local validation', asyn
     }
   }
 });
+
+test('a live update stops a prepared input and keeps the previously confirmed prefix', async () => {
+  const io = robot([a]);
+  let interrupted = false;
+  io.interrupted = () => interrupted;
+  io.prepare = async () => {
+    if (io.inputs.length) interrupted = true;
+  };
+  const result = await run(io, 'click 10 10 || click 40 40 || click 80 80');
+  assert.equal(result.status, 'steered');
+  assert.deepEqual(result.steps, ['click']);
+  assert.deepEqual(
+    io.events.map((e) => e.state),
+    ['sending', 'sent'],
+  );
+  assert.equal(result.frames.length, 1);
+});

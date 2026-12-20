@@ -27,6 +27,10 @@ sequenceDiagram
 
 In the [offline demo](../examples/offline.js), the truck arriving at A is an external event. It triggers the second request before the agent has sent a single action. The receipt for the dispatch to B then triggers the third request. These two paths can coexist in one task.
 
+## Live user instructions
+
+A trusted caller can send a clarification or replace the goal through the same controller in any environment. Interrupt inference and pending retries, discard late proposals, and check for new instructions before each browser input. Preserve confirmed inputs and observe again. Clarifications join the latest user message in order. A replacement clears the previous goal and conversation, keeping the browser, journal and cumulative budgets. Reject updates during handoff and after shutdown.
+
 ## Watching during inference
 
 The [core loop](../src/core/loop.js) calls the adapter’s `observe()` method to get the initial state. While a model request is pending, the core can run the adapter’s optional `watch()` method. The adapter can listen for events or sample the environment. It decides which changes make the current decision obsolete.

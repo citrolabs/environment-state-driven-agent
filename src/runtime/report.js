@@ -9,7 +9,8 @@ export function report(event) {
     console.error(
       '  ' + (event.steps.join(' → ') || 'no steps executed') + ' · ' + status + ' · ' + ms + ' ms',
     );
-  } else if (op === 'invalid') console.error('  Rejected · ' + event.reason);
+  } else if (op === 'steer') console.error(event.replaced ? '  Goal replaced.' : '  User update received.');
+  else if (op === 'invalid') console.error('  Rejected · ' + event.reason);
   else if (op === 'retry') console.error('  Retry in ' + event.delay + ' ms');
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Send live clarifications or replace a goal with `--steer`, the SDK control handle or a local message from another process. A new instruction interrupts pending decisions and stops remaining browser inputs at the next dispatch check.
+
 - OpenAI and the new Codex subscription adapter default to GPT-6.3 Astra with low reasoning. All three providers support per-model effort and request timeouts. The default timeout is 60 seconds with up to two retries.
 
 - The CLI prints cumulative session time, confirmed inputs, token usage and available cost estimates even when a run ends with a takeover, cancellation or error.

@@ -96,7 +96,7 @@ export interface Environment<O extends Observation = Observation, A extends Acti
   execute(
     plan: A[],
     observation: O,
-    context: Context & { prefetch?: Model['prefetch'] },
+    context: Context & { prefetch?: Model['prefetch']; interrupt: AbortSignal },
   ): Promise<Receipt<O>>;
   finish?(context: Context): Promise<O | void>;
   pause?(context: Context): Promise<unknown>;
@@ -116,6 +116,9 @@ export interface AgentEvent {
   usage?: Usage;
   network?: Record<string, number>;
   replay?: string;
+  listening?: boolean;
+  replaced?: boolean;
+  count?: number;
 }
 export interface AgentResult {
   status: 'done' | 'paused';
@@ -125,7 +128,18 @@ export interface AgentResult {
   elapsed: number;
   tokens: Partial<Usage> & { reported: number; cacheInput?: number; priced?: number };
 }
+/** Only pass final, trusted user instructions to this handle. */
+export interface LiveControl {
+  /** Returns false when the task no longer accepts updates or text is empty. */
+  send(text: string, options?: { replace?: boolean }): boolean;
+}
+export function sendMessage(
+  id: string,
+  text: string,
+  options?: { directory?: string; replace?: boolean },
+): Promise<void>;
 interface RunOptions {
+  onReady?(control: LiveControl): void;
   model: Model;
   rounds?: number;
   signal?: AbortSignal;
@@ -163,6 +177,8 @@ export interface DriverResult {
   sequence?: number;
 }
 export interface DriverContext extends Context {
+  /** Stop before the next input and return receipts for work already sent. */
+  interrupt?: AbortSignal;
   /** Refresh after rejection of a proposal that dispatched no input. */
   correction?: boolean;
   anchor?: NativeFrame;
@@ -214,6 +230,8 @@ export type BrowserOptions = RunOptions &
     motion?: boolean;
     directory?: string;
     replay?: boolean;
+    /** Enable same-user local IPC on supported Unix systems. */
+    listen?: boolean;
     verified?: boolean;
     driver?: (config: DriverConfig) => BrowserDriver;
   } & ({ goal: string; resume?: never } | { resume: string; goal?: string });

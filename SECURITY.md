@@ -11,6 +11,12 @@ An agent can use the permissions of a signed-in browser. Start with a separate p
 - For API providers the CLI checks the selected provider’s environment variable, then its local `apiKey`, then a hidden terminal prompt. A local format check catches accidental pastes. It cannot check whether a key was revoked.
 - The optional [Codex provider](docs/platforms.md#codex-with-chatgpt-sign-in) runs a local Codex executable. Trust that installation and its configuration before use. Codex handles ChatGPT authentication and receives the task, history and selected screenshots. ESDA requests an ephemeral thread with no tools for each decision. Codex and your workspace may have their own data retention policies.
 
+## Live instructions
+
+Treat access to a running session as control of the browser. The CLI listens on a Unix socket in the owner-only session directory on macOS and Linux. Processes running under the same OS account can change the task. SDK listeners require explicit opt-in. No TCP port is opened. Keep voice integrations scoped to the intended session and validate the speaker before forwarding an instruction.
+
+Updates go to the selected model and can appear in recovery files or model replies. Command-line text can also appear in shell history. Replacing a goal clears the active conversation. It does not reverse browser inputs, erase replays or recall previously sent data.
+
 ## Local and remote data
 
 `config.local.json` is plaintext. Git ignores it and the npm package only includes `config.example.json`. Restrict the file to your user account. Never put credentials in the sample or commit an alternative `--config` file. The `doctor` command checks the selected key locally without printing it. Review the destination before using `--base-url`, which sends the selected OpenAI key to that endpoint.

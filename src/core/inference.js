@@ -1,10 +1,12 @@
 // The watcher and model share a deadline, but have independent stop signals.
 // When the adapter invalidates a snapshot, the core cancels the pending
 // request. A late response cannot override the replacement state.
-export async function infer(model, args, watch) {
+export async function infer(model, args, watch, interrupt) {
   const cancel = new AbortController();
   const ended = new AbortController();
-  const signal = AbortSignal.any([args.signal, cancel.signal]);
+  const signal = AbortSignal.any([args.signal, cancel.signal, interrupt]);
+  // End sampling cooperatively even if the provider ignores cancellation.
+  const finished = AbortSignal.any([ended.signal, interrupt, args.signal]);
   const start = performance.now();
   const duration = () => Math.round(performance.now() - start);
   // The worker may spend another few captures preparing a replacement.
@@ -19,6 +21,7 @@ export async function infer(model, args, watch) {
   let usage;
   const pending = (async () => {
     try {
+      signal.throwIfAborted();
       const reply = await model({ ...args, signal });
       usage = reply.usage;
       return { reply, ms: duration(), usage };
@@ -32,9 +35,9 @@ export async function infer(model, args, watch) {
   if (watch) {
     // Avoid launching a browser worker for an immediate, scripted reply.
     await Promise.resolve();
-    if (!ended.signal.aborted) {
+    if (!finished.aborted) {
       try {
-        const event = await watch(ended.signal, invalidate);
+        const event = await watch(finished, invalidate);
         if (event.status !== 'quiet' || cancel.signal.aborted) {
           invalidate();
           // A prior invalidation is final, even if a watcher then reports quiet.
@@ -46,5 +49,7 @@ export async function infer(model, args, watch) {
       }
     }
   }
-  return pending;
+  if (!finished.aborted)
+    await new Promise((resolve) => finished.addEventListener('abort', resolve, { once: true }));
+  return interrupt.aborted || args.signal.aborted ? { ms: duration(), usage } : pending;
 }

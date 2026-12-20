@@ -30,6 +30,46 @@ See [the runnable example](../examples/offline.js) for the matching environment.
 
 All three SDK adapters accept `model`, `effort` and `timeoutMs`. Use `codex()` with no key or `openai({ apiKey, model: 'gpt-6.3-astra', effort: 'low' })`. [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) accepts `low`, `medium`, `high`, `xhigh` and `max`. [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) also accepts `none`. [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/) uses `none`, `low`, `high` or `max`. An omitted effort or `auto` selects `low` for Astra and `none` otherwise. A 60,000 ms deadline covers one decision. A timeout or transient connection failure can trigger up to two retries through the core. User cancellation and provider rejections of unsupported settings do not retry.
 
+## Send live instructions
+
+Both `runAgent` and `runBrowser` call `onReady` with a session-specific handle. An outer voice model can pass the user's finalized utterance directly to `send`. Forward only trusted instructions. Streaming partial transcripts would interrupt decisions on each revision.
+
+```js
+import { codex, runBrowser } from 'environment-state-driven-agent';
+
+let control;
+const running = runBrowser({
+  goal: 'Read the heading and the first paragraph.',
+  url: 'https://example.com',
+  model: codex(),
+  onReady(handle) {
+    control = handle;
+  },
+});
+
+// Call from a trusted final-transcript handler while the task is running.
+function onFinalTranscript(text, replace = false) {
+  return control?.send(text, { replace }) ?? false;
+}
+```
+
+`send` returns whether the update was queued. It returns false for empty text or a closed session. Use `{ replace: true }` to start a fresh conversation with a new goal on the current page. Replacement discards earlier queued instructions, history and pending feedback. A normal clarification preserves them. Both paths preserve session counters and the input journal. The next decision uses a new observation. Already dispatched inputs may still take effect.
+
+When implementing an environment, check `context.interrupt.aborted` just before each input in `execute`. Stop the batch and return the confirmed steps. The task's `context.signal` remains active. The ego lite worker uses a per-call stop marker to preserve outstanding receipts. A custom adapter that ignores the interrupt may finish its current batch.
+
+### From a separate local process
+
+The CLI listens by default on macOS and Linux. An SDK host can opt in with `runBrowser({ …, listen: true })`. Use the ID from the `session` event and check `event.listening`. The sender needs no model key or browser connection.
+
+```js
+import { sendMessage } from 'environment-state-driven-agent';
+
+await sendMessage(sessionId, 'Read only the heading.');
+await sendMessage(sessionId, 'Count the visible links.', { replace: true });
+```
+
+Supply the same `directory` as the running task if you set a custom session root. The local socket requires a private session directory owned by the current user and a path of at most 103 bytes. One JSON message can contain up to 64 KiB including framing. The acknowledgement confirms queuing, not execution. Paused and finished sessions reject live messages. Use `--resume` for a paused task.
+
 ## Add an environment
 
 Implement the [Environment interface](../src/index.d.ts) and pass it to `runAgent`. The core calls `observe()` to obtain a snapshot when needed. The agent receives the state as text, images or both. Monitoring is optional. Implement `watch()` if the environment can change in a way that calls for another decision while a request is still pending.

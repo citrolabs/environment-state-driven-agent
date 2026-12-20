@@ -40,6 +40,7 @@ function section(round, data, dir) {
   const detail = {
     unconfirmed: 'No receipt for step ' + dispatch?.step + '. Check the page before resuming.',
     interrupted: 'Execution did not return a result.',
+    steered: 'New user instruction. Confirmed steps · ' + (execute.steps?.join(' → ') || 'none'),
     back_unavailable: 'Skipped back. No previous history entry or verified source tab.',
   }[status];
   const images = request.frames.map(({ id, width, height }) => {

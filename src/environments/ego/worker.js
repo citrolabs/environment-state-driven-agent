@@ -129,6 +129,7 @@ async function run(dir, job, api) {
   };
   const io = {
     motion,
+    interrupted: () => existsSync(join(dir, 'ended')),
     idleStreak: job.idleStreak,
     // Notify the controller before activating a background page. Settlement
     // may call invalidate again after the model was already cancelled.
@@ -232,7 +233,7 @@ async function run(dir, job, api) {
         }
         result =
           op === 'watch'
-            ? await watchFrame(io, anchor, () => existsSync(join(dir, 'ended')))
+            ? await watchFrame(io, anchor, io.interrupted)
             : await execute(io, job.plan, anchor, job.pointer, progress);
       } else if (op === 'observe' && job.correction) {
         // The rejected plan sent no input. Refresh once without a settle loop.

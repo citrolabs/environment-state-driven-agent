@@ -11,7 +11,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runBrowser } from '../src/index.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { runBrowser, sendMessage } from '../src/index.js';
 import { screenshot } from './support.js';
 
 function options(t) {
@@ -255,4 +258,105 @@ test('a paused browser preserves navigation feedback without logging arguments o
   });
   assert.equal(second.status, 'done');
   assert.deepEqual(inputs, ['Home', 'ArrowDown']);
+});
+
+test(
+  'a second CLI process and a voice client can steer a live session without a key',
+  { skip: process.platform === 'win32', timeout: 15000 },
+  async (t) => {
+    const opts = options(t);
+    const cli = fileURLToPath(new URL('../bin/esda.js', import.meta.url));
+    let id,
+      turn = 0,
+      control;
+    const pending = [];
+    const run = await runBrowser({
+      ...opts,
+      listen: true,
+      rounds: 4,
+      onEvent(e) {
+        if (e.op === 'session') id = e.id;
+      },
+      onReady(handle) {
+        control = handle;
+      },
+      async model({ text, history, goal, signal }) {
+        switch (++turn) {
+          case 1:
+            pending.push(
+              promisify(execFile)(
+                process.execPath,
+                [cli, '--directory', opts.directory, '--steer', id, 'Private voice detail'],
+                { env: {} },
+              ),
+            );
+            await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+            return { text: 'click 40 40' };
+          case 2:
+            assert.match(text, /Private voice detail/);
+            assert.equal(history.length, 0);
+            return { text: 'click 25 25' };
+          case 3:
+            assert.match(text, /Executed 1\/1/);
+            pending.push(sendMessage(id, 'New task', { directory: opts.directory, replace: true }));
+            await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+            return { text: 'done old' };
+          case 4:
+            assert.equal(goal, 'New task');
+            assert.deepEqual(history, []);
+            assert.doesNotMatch(text, /Private voice detail|click/);
+            return { text: 'done new' };
+        }
+      },
+    });
+    const [sent] = await Promise.all(pending);
+    assert.match(sent.stdout, /queued/i);
+    assert.doesNotMatch(sent.stdout + sent.stderr, /Private voice detail|API key/);
+    assert.equal(run.message, 'new');
+    assert.equal(run.inputs, 1);
+    assert.equal(control.send('late'), false);
+    const log = readFileSync(join(opts.directory, id, 'events.jsonl'), 'utf8');
+    assert.equal(log.match(/"op":"steer"/g).length, 2);
+    assert.doesNotMatch(log, /Private voice detail|New task/);
+    await assert.rejects(sendMessage(id, 'late', { directory: opts.directory }), /running/);
+    await assert.rejects(sendMessage('../escape', 'unsafe', { directory: opts.directory }), /session ID/);
+  },
+);
+
+test('a replaced goal and the fresh history survive resume without old image files', async (t) => {
+  const opts = options(t);
+  let send,
+    turn = 0;
+  const first = await runBrowser({
+    ...opts,
+    rounds: 3,
+    onReady: (c) => {
+      send = c.send;
+    },
+    model: async () => {
+      if (++turn === 2) {
+        send('New goal', { replace: true });
+        return { text: 'done old' };
+      }
+      return { text: 'click 4 5' };
+    },
+  });
+  assert.equal(first.status, 'paused');
+  const second = await runBrowser({
+    ...opts,
+    goal: undefined,
+    resume: first.id,
+    model: async ({ history, goal }) => {
+      assert.equal(goal, 'New goal');
+      assert.equal(history.length, 1);
+      assert.equal(history[0].frames[0].id, 3);
+      assert.deepEqual(
+        history[0].frames[0].webp,
+        readFileSync(join(opts.directory, first.id, 'replay', '3.model.webp')),
+      );
+      return { text: 'done new' };
+    },
+  });
+  assert.equal(second.requests, 4);
+  assert.equal(second.inputs, 2);
 });

@@ -205,7 +205,7 @@ Skipped · type (step 2) || press Enter
 
 ## 詳細設定
 
-| プロバイダー                                          | 既定のモデル                                                                   | 環境変数           | 推論モードの設定                                                                                                                                       |
+| プロバイダー                                          | 既定のモデル                                                                   | 認証方法           | 推論モードの設定                                                                                                                                       |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | DeepSeek                                              | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY` | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                              |
 | OpenAI                                                | [`gpt-6.3-astra`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `OPENAI_API_KEY`   | [Responses では `reasoning.effort = "low"`、Chat Completions では `reasoning_effort = "low"`](https://developers.openai.com/api/docs/guides/reasoning) |
@@ -215,6 +215,17 @@ Skipped · type (step 2) || press Enter
 - 選んだプロバイダーの環境変数は、ローカルのキーより優先されます。どちらも未設定の場合はターミナルでキーの入力を求められます。入力内容は表示されません。
 - プロバイダーごとに `model`、`effort`、`timeoutMs` を設定できます。実行時の指定には `--model`、`--effort`、`--timeout-ms` を使います。`auto` では Astra は `low`、Terra は `none` です。既定では 60 秒でタイムアウトし、新しい画面で最大 2 回再試行します。
 - OpenAI の既定は Responses です。Chat Completions には `--api chat` を使います。`--provider openai --api chat --base-url https://your-host.example/v1` で指定した接続先には、API キー、タスク、スクリーンショットが送信されます。信頼できる接続先だけを指定してください。
+
+## 実行中に指示を変更する
+
+macOS または Linux の別のターミナルで、`SESSION_ID` を実際のセッション ID に置き換えます。最初のコマンドは指示を追加します。次のコマンドは目標を変更し、モデルの会話履歴を消去します。
+
+```sh
+npm start -- --steer SESSION_ID "移動幅を小さくして。"
+npm start -- --steer SESSION_ID --replace "動きを止めて、現在の画面を説明して。"
+```
+
+送信済みの操作と累計の使用量は引き継がれます。[音声クライアント](docs/adapters.md#send-live-instructions)からは `onReady` または `sendMessage` で確定した発話を送れます。
 
 ## 一時停止、再開、実行履歴の確認
 

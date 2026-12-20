@@ -487,3 +487,26 @@ test('a second new Agent tab during settlement stops before activating either ag
   assert.ok(!f.calls.some(([label]) => label === 'p3'));
   assert.match(await readFile(f.journal, 'utf8'), /"reason":"multiple_new"/);
 });
+
+test('a controller update between two inputs leaves one confirmed dispatch and a fresh frame', async (t) => {
+  const f = await fixture(t);
+  await f.call('resume');
+  const sent = [];
+  f.p1.keyboard.insertText = async (value) => {
+    sent.push(value);
+    await writeFile(join(f.dir, 'ended'), '');
+  };
+  const result = await f.call('execute', [
+    { op: 'type', args: ['first'] },
+    { op: 'type', args: ['never'] },
+  ]);
+  assert.equal(result.status, 'steered', result.error);
+  assert.deepEqual(sent, ['first']);
+  assert.deepEqual(result.steps, ['type']);
+  assert.equal(result.frames.length, 1);
+  const events = (await readFile(f.journal, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(
+    events.filter((e) => e.op === 'type').map((e) => e.state),
+    ['sending', 'sent'],
+  );
+});

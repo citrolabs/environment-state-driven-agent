@@ -1,5 +1,6 @@
 import {
   codex,
+  sendMessage,
   runBrowser,
   openai,
   deepseek,
@@ -40,3 +41,14 @@ void subscription.check();
 void runBrowser({ goal: 'Read the heading', model: subscription });
 // @ts-expect-error A ChatGPT login does not accept an API key.
 codex({ apiKey: 'wrong' });
+
+void runBrowser({
+  goal: 'Inspect page',
+  model: subscription,
+  listen: true,
+  onReady({ send }) {
+    const accepted: boolean = send('Read the price', { replace: true });
+    void accepted;
+  },
+});
+void sendMessage('abcdefabcdefabcd', 'Stop scrolling');

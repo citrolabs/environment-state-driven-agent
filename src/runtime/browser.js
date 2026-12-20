@@ -4,6 +4,7 @@ import { browserEnvironment } from '../browser/environment.js';
 import { EgoDriver } from '../environments/ego/driver.js';
 import { openSession, sessionRoot } from './session.js';
 import { createReplay } from './replay.js';
+import { listenForUpdates } from './steering.js';
 
 export function checkBrowser(browser = 'ego') {
   if (browser === 'chrome') throw Error('Chrome is reserved for a future adapter. Choose ego.');
@@ -20,6 +21,7 @@ export async function runBrowser(options) {
   const url = options.url === undefined ? undefined : address(options.url);
   const directory = sessionRoot(options.directory);
   const session = openSession({ directory, goal, resume, verified, route: model.route ?? 'custom' });
+  let closeListener, control;
   try {
     const replay = options.replay ? createReplay(session) : undefined;
     const config = {
@@ -31,7 +33,10 @@ export async function runBrowser(options) {
     const adapter = driver ? driver(config) : new EgoDriver(config);
     const environment = browserEnvironment(adapter, { ...options, url });
     let awaitingReceipt = false;
-    onEvent?.({ op: 'session', id: session.id, replay: replay?.path });
+    if (options.listen) {
+      closeListener = await listenForUpdates(session.dir, (text, flags) => control?.send(text, flags));
+    }
+    onEvent?.({ op: 'session', id: session.id, replay: replay?.path, listening: Boolean(closeListener) });
     try {
       const result = await runAgent({
         goal,
@@ -41,6 +46,10 @@ export async function runBrowser(options) {
         signal,
         resume: Boolean(resume),
         initial: session.initial,
+        onReady(handle) {
+          control = handle;
+          options.onReady?.(handle);
+        },
         // Keep opaque tab identities in the local checkpoint only. Neither
         // the model nor the replay needs an SDK handle or navigation history.
         save(state) {
@@ -75,6 +84,7 @@ export async function runBrowser(options) {
       replay?.render();
     }
   } finally {
+    closeListener?.();
     session.close();
   }
 }

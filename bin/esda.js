@@ -7,6 +7,7 @@ import { openai } from '../src/models/openai.js';
 import { codex } from '../src/models/codex.js';
 import { diagnose, loadBrowser, requireEgo } from '../src/runtime/setup.js';
 import { hasCheckpoint } from '../src/runtime/session.js';
+import { sendMessage } from '../src/runtime/steering.js';
 import { resolveConfig } from '../src/runtime/config.js';
 import { readKey } from '../src/runtime/credentials.js';
 import { report, summarize, printable } from '../src/runtime/report.js';
@@ -17,6 +18,7 @@ const help = `ESDA · Environment State Driven Agent
   esda doctor [options]    Check local setup without starting a browser or calling a model
   esda [options] "Task"
   esda --resume ID [options] ["Clarification"]
+  esda --steer ID [--replace] [--directory PATH] "Message"
 
   --config PATH      Use this JSON file instead of the project's config.local.json
   --provider NAME    Select deepseek, openai or codex (ChatGPT login, no API key)
@@ -36,6 +38,8 @@ const help = `ESDA · Environment State Driven Agent
   --replay           Keep full decisions and screenshots on disk
   --directory PATH   Session root (default ~/.esda)
   --resume ID        Return control and resume an existing task
+  --steer ID         Send a user update to an active local session
+  --replace          Replace the current goal and clear model history with --steer
   --verified         Confirm you checked an input with an unknown outcome
   -h, --help         Show help
 
@@ -65,6 +69,8 @@ async function main() {
     keep: flag,
     replay: flag,
     resume: string,
+    steer: string,
+    replace: flag,
     directory: string,
     verified: flag,
     help: { ...flag, short: 'h' },
@@ -77,7 +83,15 @@ async function main() {
   if (args.some((arg) => /^--[\w-]+\s/.test(arg) && startsWithOption(arg))) throw Error(optionHint);
   const { values: v, positionals } = parseArgs({ args, allowPositionals: true, options });
   const goal = positionals.join(' ').trim();
-  if (v.help || (!goal && !v.resume)) return console.log(help);
+  if (v.help) return console.log(help);
+  if (v.steer !== undefined) {
+    if (Object.keys(v).some((key) => !['steer', 'replace', 'directory'].includes(key)))
+      throw Error('Use --steer with only --replace or --directory.');
+    await sendMessage(v.steer, goal, { directory: v.directory, replace: v.replace });
+    return console.log('User update queued.');
+  }
+  if (v.replace) throw Error('--replace requires --steer.');
+  if (!goal && !v.resume) return console.log(help);
   if (startsWithOption(goal)) throw Error(optionHint);
   const doctor = goal === 'doctor';
   if (doctor && v.resume) throw Error('Doctor cannot resume a task. Remove --resume to check setup.');
@@ -130,6 +144,7 @@ async function main() {
     );
     if (v.replay) console.error('Replay keeps screenshots and complete replies, including typed text.');
     const result = await runBrowser({
+      listen: true,
       goal,
       model,
       rounds,
@@ -148,6 +163,8 @@ async function main() {
         if (e.op === 'session') {
           session = e;
           console.error('Session ' + e.id);
+          if (!e.listening)
+            console.error('Live updates unavailable. Use a short, private session path on macOS or Linux.');
         } else if (e.op === 'stop') totals = e;
         else report(e);
       },

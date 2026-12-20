@@ -80,6 +80,7 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
       }
       // Intent and delivery receipts remain synchronous even with replay enabled.
       io.check();
+      if (io.interrupted?.()) return result('steered', current);
       const event = { step: i + 1, op, frame: current.id };
       io.record({ ...event, state: 'sending' });
       const outcome = await io.send(action, prepared);

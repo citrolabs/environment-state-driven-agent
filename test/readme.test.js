@@ -15,6 +15,8 @@ test('each published README links to the other languages and uses the current sa
     const json = text.match(/```json\n([\s\S]+?)\n```/);
     assert.ok(json, name);
     assert.deepEqual(JSON.parse(json[1]), sample, name);
+    for (const feature of ['--provider codex', '--steer SESSION_ID', '--replace', '--timeout-ms', '--effort'])
+      assert.ok(text.includes(feature), name + ' omits ' + feature);
   }
 });
 

@@ -299,3 +299,19 @@ test('misplaced CLI flags are caught before credentials and private task text is
   const result = invoke('--config', sample, '--resume', '0000000000000000', 'Explain --keep and --replay');
   assert.match(result.stderr, /DEEPSEEK_API_KEY/);
 });
+
+test('steering never opens a new session or reads a provider key', () => {
+  for (const args of [
+    ['--steer', 'bad'],
+    ['--steer', '0000000000000000', '--resume', '0000000000000000'],
+    ['--replace'],
+  ]) {
+    const res = invoke(...args, 'PRIVATE');
+    assert.equal(res.status, 1);
+    assert.doesNotMatch(res.stderr, /PRIVATE|API_KEY|Session /);
+    assert.match(res.stderr, /steer|session ID/i);
+  }
+  const missing = invoke('--steer', '0000000000000000');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /message/);
+});
