@@ -20,9 +20,9 @@
   <a href="docs/adapters.md">Adaptateurs</a>
 </p>
 
-Dans une boucle classique fondée sur les appels d’outils, une instruction de l’utilisateur, le résultat d’un outil ou un événement prédéfini déclenche généralement un appel au modèle. C’est souvent l’agent qui prend l’initiative d’observer son environnement. Par exemple, un agent de navigation appelle un outil pour capturer l’écran. La mention « Enregistré » peut apparaître puis disparaître entre deux captures.
+Dans une boucle classique fondée sur les appels d’outils, une instruction de l’utilisateur, le résultat d’un outil ou un événement prédéfini déclenche généralement un appel au modèle. L’agent prend souvent l’initiative d’observer son environnement, par exemple en demandant une capture d’écran.
 
-L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) d’ESDA suit cette évolution et transmet les mises à jour pertinentes à l’agent sans attendre qu’il les demande. Un changement peut à lui seul déclencher la décision suivante.
+L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) d’ESDA suit en continu l’état de l’environnement et transmet les mises à jour pertinentes à l’agent sans attendre qu’il les demande. Un changement peut à lui seul déclencher la décision suivante.
 
 **Toute entrée peut se comprendre comme un changement d’état de l’environnement.** Nous souhaitons passer d’événements ponctuels à une suite continue d’instantanés que l’environnement transmet à l’agent. Chaque instantané regroupe tout ce qui est observable dans l’environnement à un moment donné, même si aucun événement ne se produit.
 

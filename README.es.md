@@ -20,7 +20,7 @@
   <a href="docs/adapters.md">Adaptadores</a>
 </p>
 
-En un agente que funciona mediante llamadas a herramientas, una instrucción del usuario, el resultado de una herramienta o un evento predefinido suele desencadenar una llamada al modelo. El propio agente decide cuándo observar el entorno. Por ejemplo, un agente de navegador invoca una herramienta para capturar la pantalla. Entre dos capturas, puede aparecer y desaparecer un breve aviso de «Guardado».
+En un agente que funciona mediante llamadas a herramientas, una instrucción del usuario, el resultado de una herramienta o un evento predefinido suele desencadenar una llamada al modelo. El propio agente decide cuándo observar el entorno, por ejemplo, al solicitar una captura de pantalla.
 
 El [adaptador de entorno](docs/adapters.md#add-an-environment) de ESDA sigue la evolución del entorno y envía al agente las actualizaciones pertinentes sin esperar a que las solicite. Un cambio por sí solo puede desencadenar la siguiente decisión.
 

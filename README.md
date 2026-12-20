@@ -20,7 +20,7 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-In a typical tool-calling loop, a user instruction, a tool result, or a predefined event triggers a model call. The agent typically initiates observations by calling a tool. For example, a browser agent can miss a “Saved” message that appears and disappears between two screenshot requests.
+In a typical tool-calling loop, a user instruction, a tool result, or a predefined event triggers a model call. The agent decides when to observe the environment, for example by requesting a screenshot.
 
 In ESDA, the [environment adapter](docs/adapters.md#add-an-environment) tracks state and pushes updates to the agent without waiting for it to ask. A change alone can trigger the next decision.
 
