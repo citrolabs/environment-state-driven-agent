@@ -54,11 +54,9 @@ El adaptador también decide si conviene interrumpir la inferencia en curso. Si 
 
 ### ¿Por qué usar solo la visión?
 
-Cuando pasas de una hoja de cálculo de escritorio a una en el navegador, ya sabes seleccionar un rango de celdas. Arrastras el ratón y compruebas el área resaltada. Para hacerlo, ni siquiera necesitas saber cómo representa el programa una celda.
+Al hacer clic en **Guardar**, el usuario no necesita saber si el botón es un elemento HTML, un dibujo hecho con Canvas o un control nativo de una aplicación de escritorio. El agente tampoco.
 
-Una aplicación puede asignar a cada celda un elemento HTML en el DOM. Otra puede dibujar toda la hoja en un solo lienzo. Una aplicación de escritorio puede exponer un árbol de controles nativos. Si el agente depende de esas representaciones intermedias, cada una puede exigir su propia capa de software para leer el estado y ejecutar acciones, además de un entrenamiento específico para que el modelo aprenda a usarla.
-
-**Sea cual sea la representación interna, el objetivo final es mostrar una interfaz gráfica de usuario (GUI) en pantalla.** Inspirados en [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, queremos entrenar un único modelo con secuencias de capturas de pantalla y acciones de distintas aplicaciones. Una forma de poner a prueba esta idea es comprobar si el modelo aprende a seleccionar celdas en una aplicación y puede hacerlo en otra que nunca ha visto.
+El DOM es solo una de las formas de representar una interfaz. Toda interfaz gráfica acaba convirtiéndose en una imagen. Al actuar a partir de lo que aparece en pantalla, el agente de navegador de ESDA puede operar sin un analizador específico para cada representación. Esta elección refleja la importancia que Rich Sutton atribuye a los métodos generales en [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf).
 
 ### Cómo un cambio de página desencadena la siguiente decisión
 
@@ -218,11 +216,9 @@ La [guía de acciones](docs/actions.md) explica cómo desplazarse, arrastrar e i
 
 Imagina que el modelo recibe dos capturas y en ambas aparece «Guardar». Entre las dos, el botón cambia de **Guardar → Guardando… → Guardado → Guardar**. El informe confirma que se envió el clic. Solo los fotogramas intermedios muestran que los cambios se guardaron.
 
-Si despliegas ESDA en tu infraestructura, puedes crear un sistema de grabación local para conservar todos los fotogramas capturados antes de seleccionar los fotogramas clave. Sitúa en una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) las imágenes, las decisiones del modelo, las entradas reales del teclado y del ratón y los resultados de la ejecución.
+Si despliegas ESDA en tu infraestructura, puedes crear un sistema de grabación local para conservar todos los fotogramas capturados antes de seleccionar los fotogramas clave. Sitúa en una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) las imágenes, las decisiones del modelo, las entradas reales del teclado y del ratón y los resultados de la ejecución. Estos registros también podrían servir para entrenar un modelo que procese interfaces gráficas en flujo continuo de forma nativa.
 
-Estas secuencias podrían servir para entrenar un **modelo que procese interfaces gráficas en flujo continuo de forma nativa**. En este ejemplo aprendería a esperar durante el guardado, reconocer la breve confirmación y evitar un segundo envío cuando el botón recupere su aspecto inicial.
-
-La opción integrada `--replay` guarda una selección de capturas, respuestas, comprobaciones y tiempos para depurar la ejecución. La grabación de la secuencia completa y la exportación de datos de entrenamiento requieren una implementación propia.
+La opción integrada `--replay` guarda una selección de capturas, respuestas, comprobaciones y tiempos para depurar la ejecución. Grabar la secuencia completa requiere una implementación propia.
 
 ## Configuración avanzada
 

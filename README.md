@@ -54,11 +54,9 @@ Some changes also invalidate a pending decision. If the page redirects or the vi
 
 ### Why use vision alone?
 
-When you move from a desktop spreadsheet to one in a browser, you already know how to select a range. You drag across the cells and check the highlight. You can do that without knowing how the software represents a cell.
+When users click **Save**, they don’t need to know whether the button is an HTML element, a graphic drawn with the Canvas API, or a native desktop control. Neither does the agent.
 
-One spreadsheet might give each cell its own HTML element in the DOM. Another might draw the entire grid on a single canvas. A desktop application might expose a tree of native controls. If the agent relies on these intermediate representations, each one can require a separate harness to read state and execute actions, plus training to use it.
-
-**Whatever the internal representation, the goal is to render a graphical user interface (GUI) on screen.** Inspired by Rich Sutton’s [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), we want to train one model on sequences of screenshots and actions across applications. The test is whether it can learn to select cells in one spreadsheet and apply that skill in another it has never seen.
+The DOM is just one way to represent a UI. Every GUI ultimately renders to an image, so ESDA’s browser agent can work from the screen without a separate parser for each representation. This approach echoes Rich Sutton’s argument for general methods in [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf).
 
 ### How the loop works in a browser
 
@@ -218,11 +216,9 @@ See the [action reference](docs/actions.md) for scrolling, dragging, text entry 
 
 Imagine the model receives two screenshots. Both show **Save**. Between them, the button cycles through **Save → Saving… → Saved → Save**. The receipt confirms that the click was sent. Only the intermediate frames show that the save succeeded.
 
-On your own deployment, you could build a local recorder to preserve every sampled frame before keyframe selection. Align the frames, model decisions, actual keyboard and mouse inputs, and execution feedback on a [shared timeline](docs/architecture.md#from-keyframes-to-streaming-observations).
+On your own deployment, you could build a local recorder to preserve every sampled frame before keyframe selection. Align the frames, model decisions, actual keyboard and mouse inputs, and execution feedback on a [shared timeline](docs/architecture.md#from-keyframes-to-streaming-observations). These records could also serve as training data for a native streaming GUI model.
 
-These sequences could supply training data for a **native streaming GUI model**. In this example, the model could learn to hold off while saving, recognize the brief confirmation and avoid submitting again when the button returns to its original state.
-
-The built-in `--replay` option saves selected screenshots, replies, execution checks, and timings for debugging. Recording the full frame sequence and exporting training data require a custom implementation.
+The built-in `--replay` option saves selected screenshots, replies, execution checks, and timings for debugging. Recording every sampled frame requires a custom recorder.
 
 ## Advanced configuration
 

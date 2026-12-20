@@ -54,11 +54,9 @@ L’adaptateur décide aussi s’il faut interrompre l’inférence en cours. Si
 
 ### Pourquoi s’appuyer uniquement sur la vision ?
 
-Quand vous passez d’un tableur de bureau à sa version web, vous savez déjà sélectionner une plage de cellules. Vous faites glisser la souris et vérifiez la zone en surbrillance. Vous pouvez le faire sans savoir comment le logiciel représente une cellule en interne.
+Pour cliquer sur **Enregistrer**, un utilisateur n’a pas besoin de savoir si le bouton est un élément HTML, un dessin réalisé avec Canvas ou un contrôle natif d’une application de bureau. L’agent non plus.
 
-Un tableur peut associer un élément HTML du DOM à chaque cellule. Un autre peut dessiner toute la grille dans un seul canevas. Une application de bureau peut exposer une arborescence de contrôles natifs. Si l’agent dépend de ces représentations intermédiaires, chacune peut nécessiter une couche logicielle dédiée pour lire l’état et exécuter les actions, ainsi qu’un entraînement spécifique pour apprendre au modèle à s’en servir.
-
-**Quelle que soit la représentation interne, le but est d’afficher une interface graphique (GUI) à l’écran.** En nous inspirant de [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, nous souhaitons entraîner un seul modèle sur des séquences de captures d’écran et d’actions issues de différentes applications. Pour tester cette idée, on peut vérifier si le modèle qui a appris à sélectionner des cellules dans un tableur sait le faire dans un autre qu’il découvre.
+Le DOM est une représentation de l’interface parmi d’autres. Toute interface graphique finit par s’afficher sous forme d’image. En s’appuyant directement sur cette image, l’agent de navigation d’ESDA peut agir sans analyseur propre à chaque représentation. Ce choix fait écho à l’importance que Rich Sutton accorde aux méthodes générales dans [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf).
 
 ### Comment un changement de page déclenche la décision suivante
 
@@ -218,11 +216,9 @@ Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-dé
 
 Imaginez que le modèle reçoive deux captures où le bouton indique « Enregistrer ». Entre les deux, le libellé évolue ainsi **Enregistrer → Enregistrement… → Enregistré → Enregistrer**. Le compte rendu confirme que le clic a été envoyé. Seules les images intermédiaires montrent que l’enregistrement a réussi.
 
-Si vous déployez ESDA sur votre propre infrastructure, vous pouvez développer un enregistreur local qui conserve chaque image avant la sélection des images clés. Placez les images, les décisions du modèle, les entrées clavier et souris réellement envoyées et les résultats d’exécution sur une [chronologie commune](docs/architecture.md#from-keyframes-to-streaming-observations).
+Si vous déployez ESDA sur votre propre infrastructure, vous pouvez développer un enregistreur local qui conserve chaque image avant la sélection des images clés. Placez les images, les décisions du modèle, les entrées clavier et souris réellement envoyées et les résultats d’exécution sur une [chronologie commune](docs/architecture.md#from-keyframes-to-streaming-observations). Ces enregistrements pourraient aussi servir à entraîner un modèle qui traite nativement le flux d’une interface graphique.
 
-Ces séquences pourraient servir à entraîner un **modèle qui traite nativement le flux d’une interface graphique**. Dans cet exemple, il apprendrait à patienter pendant l’enregistrement, à repérer la brève confirmation et à éviter un nouvel envoi lorsque le bouton reprend son aspect initial.
-
-L’option intégrée `--replay` enregistre une sélection de captures, les réponses, les vérifications et les durées pour faciliter le débogage. L’enregistrement de la séquence complète et l’export des données d’entraînement nécessitent un développement spécifique.
+L’option intégrée `--replay` enregistre une sélection de captures, les réponses, les vérifications et les durées pour faciliter le débogage. L’enregistrement de la séquence complète nécessite un développement spécifique.
 
 ## Configuration avancée
 
