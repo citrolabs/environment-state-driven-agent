@@ -58,7 +58,7 @@ When you move from a desktop spreadsheet to one in a browser, you already know h
 
 One spreadsheet might give each cell its own HTML element in the DOM. Another might draw the entire grid on a single canvas. A desktop application might expose a tree of native controls. If the agent relies on these intermediate representations, each one can require a separate harness to read state and execute actions, plus training to use it.
 
-**The screen is the interface all three share.** Inspired by Rich Sutton’s [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), we want to train one model on sequences of screenshots and actions across applications. The test is whether it can learn to select cells in one spreadsheet and apply that skill in another it has never seen.
+**Whatever the internal representation, the goal is to render a graphical user interface (GUI) on screen.** Inspired by Rich Sutton’s [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), we want to train one model on sequences of screenshots and actions across applications. The test is whether it can learn to select cells in one spreadsheet and apply that skill in another it has never seen.
 
 ### How the loop works in a browser
 

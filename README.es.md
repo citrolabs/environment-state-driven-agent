@@ -58,7 +58,7 @@ Cuando pasas de una hoja de cálculo de escritorio a una en el navegador, ya sab
 
 Una aplicación puede asignar a cada celda un elemento HTML en el DOM. Otra puede dibujar toda la hoja en un solo lienzo. Una aplicación de escritorio puede exponer un árbol de controles nativos. Si el agente depende de esas representaciones intermedias, cada una puede exigir su propia capa de software para leer el estado y ejecutar acciones, además de un entrenamiento específico para que el modelo aprenda a usarla.
 
-**La pantalla es la interfaz que comparten las tres aplicaciones.** Inspirados en [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, queremos entrenar un único modelo con secuencias de capturas de pantalla y acciones de distintas aplicaciones. Una forma de poner a prueba esta idea es comprobar si el modelo aprende a seleccionar celdas en una aplicación y puede hacerlo en otra que nunca ha visto.
+**Sea cual sea la representación interna, el objetivo final es mostrar una interfaz gráfica de usuario (GUI) en pantalla.** Inspirados en [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, queremos entrenar un único modelo con secuencias de capturas de pantalla y acciones de distintas aplicaciones. Una forma de poner a prueba esta idea es comprobar si el modelo aprende a seleccionar celdas en una aplicación y puede hacerlo en otra que nunca ha visto.
 
 ### Cómo un cambio de página desencadena la siguiente decisión
 

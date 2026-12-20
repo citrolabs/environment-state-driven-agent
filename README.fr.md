@@ -58,7 +58,7 @@ Quand vous passez d’un tableur de bureau à sa version web, vous savez déjà 
 
 Un tableur peut associer un élément HTML du DOM à chaque cellule. Un autre peut dessiner toute la grille dans un seul canevas. Une application de bureau peut exposer une arborescence de contrôles natifs. Si l’agent dépend de ces représentations intermédiaires, chacune peut nécessiter une couche logicielle dédiée pour lire l’état et exécuter les actions, ainsi qu’un entraînement spécifique pour apprendre au modèle à s’en servir.
 
-**L’écran est l’interface commune à ces trois applications.** En nous inspirant de [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, nous souhaitons entraîner un seul modèle sur des séquences de captures d’écran et d’actions issues de différentes applications. Pour tester cette idée, on peut vérifier si le modèle qui a appris à sélectionner des cellules dans un tableur sait le faire dans un autre qu’il découvre.
+**Quelle que soit la représentation interne, le but est d’afficher une interface graphique (GUI) à l’écran.** En nous inspirant de [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), de Rich Sutton, nous souhaitons entraîner un seul modèle sur des séquences de captures d’écran et d’actions issues de différentes applications. Pour tester cette idée, on peut vérifier si le modèle qui a appris à sélectionner des cellules dans un tableur sait le faire dans un autre qu’il découvre.
 
 ### Comment un changement de page déclenche la décision suivante
 
