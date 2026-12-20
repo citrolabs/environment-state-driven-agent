@@ -103,21 +103,21 @@ test('an earlier checkpoint cannot inherit the coordinate of a later click', asy
       if (op === 'start') return { frames: [screenshot(1)] };
       return {
         status: 'ok',
-        steps: ['screenshot', 'click'],
+        steps: ['scroll', 'scroll', 'click'],
         pointer,
         frames: [screenshot(2), screenshot(3)],
       };
     },
   });
   const start = await environment.observe({ start: true });
-  const plan = environment.parse('screenshot || click 95 64', start, {});
+  const plan = environment.parse('scroll 12 34 down 120 || scroll 12 34 down 120 || click 95 64', start, {});
   const { observation } = await environment.execute(plan, start, {});
   assert.equal(observation.frames[0].pointer, undefined);
   assert.deepEqual(observation.frames[1].pointer, pointer);
 });
 
 test('an unseen tab switch survives a later watch cancellation until a plan is accepted', async () => {
-  const { driver } = fixture(() => ({ status: 'ok', steps: ['wait'] }));
+  const { driver } = fixture(() => ({ status: 'ok', steps: ['idle'] }));
   let attempt = 0;
   driver.watch = async ({ invalidate }) => {
     if (attempt > 2) return { status: 'quiet' };
@@ -138,7 +138,7 @@ test('an unseen tab switch survives a later watch cancellation until a plan is a
         assert.equal(history.length, 0);
         assert.match(text, /new tab/);
         assert.doesNotMatch(text, /cancel|stale/i);
-        return { text: 'wait 200' };
+        return { text: 'idle' };
       }
       assert.doesNotMatch(text, /new tab/);
       return { text: 'done ok' };
@@ -203,13 +203,100 @@ test('a second-key interruption reports the actual prefix and discards the rest 
   }));
   const env = browserEnvironment(driver);
   const start = await env.observe({ start: true });
-  const plan = env.parse('press ArrowLeft || press Home || press End || screenshot', start, {});
+  const plan = env.parse('press ArrowLeft || press Home || press End || press Enter', start, {});
   const receipt = await env.execute(plan, start, {});
   assert.equal(receipt.status, 'partial');
   assert.match(
     receipt.notice,
-    /Executed 1\/4 · press ArrowLeft\nSkipped · press Home \|\| press End \|\| screenshot/,
+    /Executed 1\/4 · press ArrowLeft\nSkipped · press Home \|\| press End \|\| press Enter/,
   );
   assert.match(receipt.notice, /screen changed/i);
   assert.doesNotMatch(receipt.notice, /navigation keys/i);
+});
+
+test('idle consumes one request, never charges the input budget and sends a new image with an honest receipt', async () => {
+  const { driver } = fixture(({ plan }) => {
+    assert.deepEqual(plan, [{ op: 'idle', args: [] }]);
+    return { status: 'unchanged', steps: ['idle'] };
+  });
+  const result = await runAgent({
+    goal: 'Check progress',
+    environment: browserEnvironment(driver),
+    rounds: 2,
+    initial: { inputs: 1250 },
+    model: async ({ instructions, history, frames, text }) => {
+      assert.match(instructions, /idle alone/);
+      assert.doesNotMatch(instructions, /\bwait\b|\bscreenshot\b|milliseconds/i);
+      if (!history.length) return { text: 'idle' };
+      assert.equal(frames[0].id, 2);
+      assert.equal(history[0].reply, 'idle');
+      assert.match(text, /Idle.*[Nn]o browser input/);
+      assert.match(text, /no visible change/i);
+      return { text: 'done checked' };
+    },
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(result.inputs, 1250);
+  assert.equal(result.requests, 2);
+});
+
+test('a retired timing instruction rejects the whole batch with actionable feedback', async () => {
+  const { driver, calls } = fixture(() => assert.fail('No click should be sent.'));
+  let attempt = 0;
+  const result = await runAgent({
+    goal: 'Check a page',
+    environment: browserEnvironment(driver),
+    rounds: 2,
+    model: async ({ text, history }) => {
+      if (!attempt++) return { text: 'click 3 4 || wait 1500 || screenshot' };
+      assert.match(text, /No part.*automatic.*idle/i);
+      assert.deepEqual(history, []);
+      return { text: 'done corrected' };
+    },
+  });
+  assert.equal(result.inputs, 0);
+  assert.deepEqual(calls, ['start', 'observe', 'execute', 'finish']);
+});
+
+test('a new tab during idle is reported once with the zero-input receipt', async () => {
+  const { driver } = fixture(() => ({ status: 'popup', steps: [] }));
+  const result = await runAgent({
+    goal: 'Check a page',
+    environment: browserEnvironment(driver),
+    rounds: 2,
+    model: async ({ history, text }) => {
+      if (!history.length) return { text: 'idle' };
+      assert.equal(text.match(/new tab/gi)?.length, 1);
+      assert.match(text, /No browser input sent/);
+      return { text: 'done checked' };
+    },
+  });
+  assert.equal(result.inputs, 0);
+  assert.equal(result.status, 'done');
+});
+
+test('scroll prefetch reuses the selected image and leaves the final frame last', async () => {
+  const prefetched = [];
+  const driver = {
+    async call(op, { onCheckpoint }) {
+      if (op === 'start') return { frames: [screenshot(1)] };
+      const checkpoint = { ...screenshot(2), pointer: [12, 34] };
+      onCheckpoint(checkpoint);
+      return { status: 'ok', steps: ['scroll', 'scroll'], frames: [checkpoint, screenshot(3)] };
+    },
+  };
+  const environment = browserEnvironment(driver);
+  const start = await environment.observe({ start: true });
+  const plan = environment.parse('scroll 12 34 down 120 || scroll 12 34 down 300', start, {});
+  const { observation } = await environment.execute(plan, start, {
+    signal: new AbortController().signal,
+    prefetch: (frame) => prefetched.push(frame),
+  });
+  assert.equal(prefetched.length, 1);
+  assert.equal(prefetched[0], observation.frames[0]);
+  assert.deepEqual(prefetched[0].pointer, [12, 34]);
+  assert.deepEqual(
+    observation.frames.map((frame) => frame.id),
+    [2, 3],
+  );
 });

@@ -311,3 +311,27 @@ test('both model adapters receive the exact navigation receipt, original proposa
     assert.notDeepEqual(latest.at(-1), requests[0].at(-1).content.at(-1));
   }
 });
+
+test('both providers receive the same timing policy with idle as the only way to yield', async () => {
+  for (const single of [false, true]) {
+    const { instructions } = browserEnvironment({}, { single });
+    const calls = [];
+    for (const model of [
+      deepseek({ apiKey: 'fake', files: false, fetch: capture(chat, calls) }),
+      openai({ apiKey: 'fake', fetch: capture(good, calls) }),
+      openai({ apiKey: 'fake', api: 'chat', fetch: capture(chat, calls) }),
+    ])
+      await model({ ...observation, instructions });
+    for (const { body } of calls) {
+      const prompt = body.instructions ?? body.messages[0].content;
+      assert.equal(prompt, instructions);
+      assert.match(prompt, /fresh view after each batch/);
+      assert.match(prompt, /idle alone with no arguments/);
+      assert.match(prompt, /Never append idle/i);
+      assert.doesNotMatch(prompt, /\bwait\b|\bscreenshot\b|milliseconds/i);
+      assert.equal(prompt.includes('Combine predictable steps'), !single);
+      if (!single) assert.match(prompt, /End the batch after Tab, Shift\+Tab, Enter or rightclick/);
+      assert.match(prompt, /irreversible actions/);
+    }
+  }
+});

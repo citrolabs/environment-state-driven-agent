@@ -36,17 +36,43 @@ El [adaptador de entorno](docs/adapters.md#add-an-environment) puede escuchar ev
         Entorno         ◀── Las herramientas actúan ──      El agente decide
 ```
 
-En la [demostración sin conexión](examples/offline.js), otro camión ocupa el muelle A mientras el modelo lo está considerando. El adaptador notifica el cambio antes de que el modelo responda. El [bucle principal](src/core/loop.js) de `runAgent` cancela la solicitud en curso y envía al modelo el objetivo original con la lista actualizada de muelles libres. Se envía una sola orden para dirigir el camión al muelle B.
+**Hoy ESDA funciona en modo de flujo casi continuo.** Este diseño permite usar modelos que trabajan por turnos. El entorno puede cambiar continuamente, pero la entrada de cada solicitud queda fijada al enviarla. El adaptador decide qué cambios justifican otra solicitud. El [bucle principal](src/core/loop.js) de `runAgent` puede cancelar la anterior y enviar el nuevo estado con el mismo objetivo e historial. [Prueba la demo sin conexión](examples/offline.js).
+
+**Nuestra meta de investigación es un modelo que procese el flujo de forma nativa.** El modelo recibiría todo el estado observable en cada instante, incluidos los períodos sin cambios. Con [secuencias continuas](#qué-ocurre-entre-dos-capturas-de-pantalla) aprendería a detectar por sí mismo los cambios, distinguir cuáles afectan a la tarea y decidir cuándo actuar.
 
 ## El navegador como primer ejemplo
 
 Con `runBrowser`, el adaptador del navegador captura la pantalla localmente a intervalos regulares mientras el modelo decide dónde hacer clic. El modelo recibe una selección de capturas. Los fotogramas intermedios de supervisión se quedan en el equipo.
 
-Imagina que la página te redirige a otra antes de que el modelo responda. El adaptador avisa de que la captura anterior ya no es válida. ESDA cancela la solicitud en curso e [inicia otra](docs/architecture.md#watching-during-inference) con la captura nueva, el mismo objetivo y el historial de turnos aceptados. El agente recibe esta actualización sin tener que hacer clic ni enviar los comandos `wait` o `screenshot`.
+Le pides al agente que descargue un informe. La página indica «Generando informe». Mientras el modelo decide qué hacer, el sitio redirige el navegador automáticamente a la página de descarga. **Esa redirección por sí sola [activa la siguiente llamada al modelo](docs/architecture.md#watching-during-inference).** El agente aún no ha enviado ninguna acción y el modelo ya recibe la nueva captura y puede hacer clic en «Descargar».
+
+```text
+                     Environment
+                          │
+      Muestreo continuo y detección de cambios
+        Comprobar la validez y la estabilidad
+                          │
+                          ▼
+               Enviar el nuevo estado
+                          │
+                          ▼
+                        Agent
+                          │
+            ┌─────────────┼─────────────┐
+            ▼             ▼             ▼
+         Action         Idle          Done
+            │             │
+            ▼             │
+        Ejecutar          │
+            │             │
+            └──────┬──────┘
+                   ▼
+              Environment
+```
+
+Si el informe aún se está generando cuando el modelo responde, puede devolver solo `idle`. El navegador no recibe ninguna entrada. El adaptador sigue tomando muestras y envía una nueva captura cuando la pantalla se estabiliza tras un cambio o se agota el tiempo de muestreo.
 
 Una animación en la misma página normalmente permite que la inferencia continúe. El adaptador comprueba el destino del clic justo antes de enviarlo. Tras cada lote de acciones, la siguiente solicitud incluye una captura actualizada y un informe de los pasos ejecutados y omitidos.
-
-Para generar [datos de entrenamiento para modelos que procesan interfaces gráficas en tiempo real](#qué-ocurre-entre-dos-capturas-de-pantalla), puedes desplegar ESDA en tu infraestructura y crear un sistema de grabación local que sincronice los fotogramas con los eventos del teclado y del ratón.
 
 > [!NOTE]
 > **ESDA sigue en fase experimental.** En tareas largas, conserva el texto de la conversación pero retira las capturas más antiguas del contexto del modelo. El agente puede pasar por alto datos que solo aparecían en esas imágenes, como un precio que vio varias páginas atrás. Ante tareas que exigen un razonamiento complejo, puede insistir en acciones ineficaces o llegar a conclusiones erróneas.
@@ -154,13 +180,15 @@ El modelo puede reevaluar la situación sin repetir el clic. Devuelve `done` con
 - **Coordenadas.** Cada imagen enviada al modelo incluye un cursor rosa y sus coordenadas como referencia. ESDA ajusta el tamaño de una copia y convierte las coordenadas elegidas por el modelo a las del área visible original.
 - **Historial.** Se conserva el texto de los turnos aceptados. Al llegar a 25 turnos aceptados, se retiran las imágenes de los 15 más antiguos. La siguiente solicitud incluye los últimos 10 grupos de imágenes y la observación actual.
 
-Consulta la [guía de acciones](docs/actions.md) para desplazarte, arrastrar, introducir texto o tomar capturas intermedias. El controlador de [Chrome](src/environments/chrome/README.md) está previsto para una versión futura.
+La [guía de acciones](docs/actions.md) explica cómo desplazarse, arrastrar e introducir texto y cómo el adaptador selecciona capturas intermedias al desplazarse. El controlador de [Chrome](src/environments/chrome/README.md) está previsto para una versión futura.
 
 ## ¿Qué ocurre entre dos capturas de pantalla?
 
-Imagina que el modelo recibe dos capturas y en ambas aparece **Guardar**. Entre las dos, el botón muestra brevemente **Guardado**. Si esos fotogramas se quedan en el equipo, el modelo no recibe la confirmación. El informe indica que se envió el clic, pero las dos capturas por sí solas no permiten saber si se guardaron los cambios.
+Imagina que el modelo recibe dos capturas y en ambas aparece «Guardar». Entre las dos, el botón cambia de **Guardar → Guardando… → Guardado → Guardar**. El informe confirma que se envió el clic. Solo los fotogramas intermedios muestran que los cambios se guardaron.
 
-Tu propio sistema de grabación podría conservar todos los fotogramas antes de seleccionar los más relevantes. Una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) mostraría qué propuso el modelo, qué acciones recibió el navegador y cómo cambió la pantalla. Un **modelo de interfaz gráfica que procesa imágenes en flujo continuo** podría aprender de estas secuencias cuándo actuar, cuándo esperar y cómo comprobar el efecto de una acción.
+Si despliegas ESDA en tu infraestructura, puedes crear un sistema de grabación local para conservar todos los fotogramas capturados antes de seleccionar los fotogramas clave. Sitúa en una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) las imágenes, las decisiones del modelo, las entradas reales del teclado y del ratón y los resultados de la ejecución.
+
+Estas secuencias podrían servir para entrenar un **modelo que procese interfaces gráficas en flujo continuo de forma nativa**. En este ejemplo aprendería a esperar durante el guardado, reconocer la breve confirmación y evitar un segundo envío cuando el botón recupere su aspecto inicial.
 
 La opción integrada `--replay` guarda una selección de capturas, respuestas, comprobaciones y tiempos para depurar la ejecución. La grabación de la secuencia completa y la exportación de datos de entrenamiento requieren una implementación propia.
 

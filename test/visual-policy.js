@@ -24,5 +24,5 @@ export async function policy({ frames }) {
   }
   if (green > 500) return { text: 'done Confirmed visually' };
   if (blue > 500) return { text: 'click ' + Math.round(x / blue) + ' ' + Math.round(y / blue) };
-  return { text: 'wait 250' };
+  return { text: 'idle' };
 }

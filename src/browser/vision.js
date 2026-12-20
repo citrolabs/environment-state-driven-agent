@@ -112,23 +112,18 @@ export function captureMessage({ reason, png, device }) {
   return 'Could not capture the viewport';
 }
 
-// For an explicit wait, the browser adapter compares against the original
-// baseline so it can detect changes that occurred during inference.
+// Idle uses the last model view as its baseline. A change that occurred
+// during inference can satisfy it immediately once the new view settles.
 export async function waitForFrame(io, mode, base, target, first) {
-  if (typeof mode === 'number') {
-    await io.sleep(mode);
-    io.check();
-    return { frame: await io.capture(), status: 'fixed' };
-  }
-  const explicit = mode === 'change';
+  const idle = mode === 'idle';
   const monitoring = mode === 'watch';
   const start = io.now();
-  const end = start + (explicit ? 3000 : 1500);
+  const end = start + (idle ? 3000 : 1500);
   let prev = first,
-    changed = !explicit,
+    changed = !idle,
     steady = 0;
   do {
-    const immediate = !explicit && base?.motion?.mode === 'continuous';
+    const immediate = !idle && base?.motion?.mode === 'continuous';
     const next = prev ? prev.at + 100 : start + (immediate ? 0 : 100);
     await io.sleep(Math.max(0, Math.min(next, end) - io.now()));
     io.check();
@@ -141,16 +136,16 @@ export async function waitForFrame(io, mode, base, target, first) {
       const d = compare(base, cur, target ? [target] : []);
       const near = d.coverage && target ? local(base, cur, target, 48, true) : d.near;
       changed = changeRate(d) >= 0.01 || near >= 0.08;
-    } else if (!explicit && cur.motion?.mode === 'continuous') {
+    } else if (!idle && cur.motion?.mode === 'continuous') {
       // This is a fresh post-action observation, not proof of success.
       return { frame: cur, status: 'stable' };
     } else if (prev) {
       const diff = compare(prev, cur);
       // The trigger is already a post-change sample. Only this path can
-      // finish on its first stable pair. Ordinary waits still need two pairs.
+      // finish on its first stable pair. Other modes still need two pairs.
       const stable =
         (changeRate(diff) < 0.01 && (!monitoring || !majorChange(diff))) ||
-        (!explicit && (mode === 'auto' || monitoring) && regionOutside(prev, cur, diff) !== undefined);
+        (!idle && regionOutside(prev, cur, diff) !== undefined);
       steady = stable ? steady + 1 : 0;
       if (
         mode === 'auto' &&

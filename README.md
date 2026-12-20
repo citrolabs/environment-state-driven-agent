@@ -36,17 +36,43 @@ An [environment adapter](docs/adapters.md#add-an-environment) can listen for eve
      Environment      ◀─────── Tools act ──────── Agent chooses an action
 ```
 
-In the [offline demo](examples/offline.js), the model is about to send a truck to bay A when another truck takes the spot. The adapter signals the change before the model replies. The [core loop](src/core/loop.js) in `runAgent` cancels the pending request and sends the updated list of free bays with the original goal. The agent sends the truck to bay B. Only one dispatch goes through.
+**Today, ESDA uses a quasi-streaming loop.** This lets us use models that take turns. The environment can change continuously while the input to each request stays fixed. The adapter decides when a change warrants a new request. The [core loop](src/core/loop.js) in `runAgent` can cancel the pending one and send the new state with the same goal and history. [Try it offline](examples/offline.js).
+
+**Our research goal is native streaming.** A model trained on [continuous sequences](#what-happens-between-two-screenshots) would receive the full observable state at each time step, including stretches when nothing changes. The model itself would learn to detect changes, decide which ones matter for the task and choose when to act.
 
 ## How the loop works in a browser
 
 With `runBrowser`, the browser adapter samples the screen locally while the model is deciding where to click. The model receives selected screenshots. The intermediate monitoring frames stay local.
 
-Suppose the page redirects before the model replies. The adapter signals that the old screenshot is out of date. ESDA cancels the pending request and [starts a new one](docs/architecture.md#watching-during-inference) with the new screenshot, the same goal and the accepted conversation history. No click, `wait` or `screenshot` command is needed to trigger this update.
+You ask the agent to download a report. The page says **Generating report**. While the model is deciding what to do, the site automatically redirects to the download page. **The redirect alone [triggers the next model call](docs/architecture.md#watching-during-inference).** The agent has yet to send its first input. With the new screenshot, it can go straight to **Download**.
+
+```text
+                     Environment
+                          │
+       Sample continuously and detect changes
+         Check frame validity and stability
+                          │
+                          ▼
+                 Push the new state
+                          │
+                          ▼
+                        Agent
+                          │
+            ┌─────────────┼─────────────┐
+            ▼             ▼             ▼
+         Action         Idle          Done
+            │             │
+            ▼             │
+       Run actions        │
+            │             │
+            └──────┬──────┘
+                   ▼
+              Environment
+```
+
+If the report is still being generated when the model replies, it can return `idle` alone. The browser receives no input. The adapter keeps sampling and sends a fresh view when a change settles or the sampling window ends.
 
 A rotating banner on the same page usually leaves the request uninterrupted. The adapter checks the proposed click target just before dispatch. After a batch, the next model call includes a fresh screenshot and a receipt showing which steps ran and which were skipped.
-
-To generate [training data for streaming GUI models](#what-happens-between-two-screenshots), you can deploy ESDA on your own infrastructure and build a local recorder that aligns screen frames with keyboard and mouse events.
 
 > [!NOTE]
 > **ESDA is still experimental.** On long tasks, ESDA keeps the conversation text but removes older screenshots from the model’s context. The agent may then lose details that appeared only in those images, such as a price on an earlier page. On tasks that require complex reasoning, it may repeat ineffective actions or draw the wrong conclusions.
@@ -154,13 +180,15 @@ The model can reassess without repeating the click. It can return `done` with an
 - **Coordinates.** A pink cursor and coordinate label provide a reference on each model image. ESDA scales a private copy, then maps coordinates back to the original viewport.
 - **History.** Accepted text stays in the conversation. At 25 accepted turns, the oldest 15 groups of images expire together. The next request includes the remaining 10 groups and the current observation.
 
-See the [action reference](docs/actions.md) for scrolling, dragging, text entry and intermediate screenshots. [Chrome](src/environments/chrome/README.md) is reserved for a future driver.
+See the [action reference](docs/actions.md) for scrolling, dragging, text entry and how the adapter selects intermediate views during scrolling. [Chrome](src/environments/chrome/README.md) is reserved for a future driver.
 
 ## What happens between two screenshots?
 
-Imagine the model receives two screenshots. Both show **Save**. Between them, the button briefly reads **Saved**. If those frames stay local, the model misses that confirmation. The receipt tells it that the click was sent. The two screenshots alone leave the outcome uncertain.
+Imagine the model receives two screenshots. Both show **Save**. Between them, the button cycles through **Save → Saving… → Saved → Save**. The receipt confirms that the click was sent. Only the intermediate frames show that the save succeeded.
 
-Your recorder could save each sampled frame before keyframe selection. A [shared timeline](docs/architecture.md#from-keyframes-to-streaming-observations) would show what the model proposed, which actions the browser received, and how the screen changed. A **streaming GUI model** trained on these sequences could learn when to act, when to wait, and how to tell whether an action worked.
+On your own deployment, you could build a local recorder to preserve every sampled frame before keyframe selection. Align the frames, model decisions, actual keyboard and mouse inputs, and execution feedback on a [shared timeline](docs/architecture.md#from-keyframes-to-streaming-observations).
+
+These sequences could supply training data for a **native streaming GUI model**. In this example, the model could learn to hold off while saving, recognize the brief confirmation and avoid submitting again when the button returns to its original state.
 
 The built-in `--replay` option saves selected screenshots, replies, execution checks, and timings for debugging. Recording the full frame sequence and exporting training data require a custom implementation.
 

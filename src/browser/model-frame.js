@@ -20,7 +20,7 @@ function markedPixels(source) {
   const copy = downsample(pixels, width, height);
   const pointer = known ? [mapAxis(x, source.width, width), mapAxis(y, source.height, height)] : undefined;
   // Choose the reference on the final pixel grid. The center is visual only:
-  // never propagate it as an input location, focus hint or wait target.
+  // never propagate it as an input location, focus hint or idle reference.
   drawCursor(copy, pointer ?? [Math.floor(width / 2), Math.floor(height / 2)]);
   return { id: source.id, width, height, pointer, data: copy.data };
 }

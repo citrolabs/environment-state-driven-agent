@@ -55,5 +55,5 @@ test('the live test recognizes managed colors without clicking a confirmed butto
   }
   assert.equal(await decide(25, 68, 229), 'click 32 24');
   assert.equal(await decide(67, 152, 75), 'done Confirmed visually');
-  assert.equal(await decide(240, 240, 240), 'wait 250');
+  assert.equal(await decide(240, 240, 240), 'idle');
 });

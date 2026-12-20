@@ -1,5 +1,5 @@
-import { dispatchBatch } from './batch.js';
-import { isInput, isNavigationKey, points } from './dsl.js';
+import { dispatchBatch, repeatsScroll } from './batch.js';
+import { isNavigationKey, points } from './dsl.js';
 import { regionOutside } from './motion-region.js';
 import { changeRate, compare, distantChange, guardReason, viewChanged, waitForFrame } from './vision.js';
 
@@ -7,7 +7,7 @@ import { changeRate, compare, distantChange, guardReason, viewChanged, waitForFr
 const maxCheckAgeMs = 500;
 
 // A wheel origin selects the scrollable area, not an individual control.
-// Keep its real coordinates for dispatch, pointer tracking and subsequent waits.
+// Keep its real coordinates for dispatch, pointer tracking and subsequent sampling.
 const localTargets = (action) => (action.op === 'scroll' ? [] : points(action));
 
 // A decision remains tied to the model's final image; intermediate photos
@@ -19,14 +19,11 @@ export function execute(io, plan, anchor, pointer, progress = { steps: [], check
 async function executeSteps(io, plan, anchor, pointer, progress) {
   // The caller keeps the confirmed prefix even on a mid-batch tab switch.
   const { steps, checks } = progress;
-  // Passive waits and screenshots do not create another input or prove progress.
-  const inputs = plan.filter(isInput);
-  const singleClick = inputs.length === 1 && inputs[0].op === 'click';
+  const singleClick = plan.length === 1 && plan[0].op === 'click';
   const photos = [];
   let lastInput,
     before = anchor,
-    focusY,
-    observation;
+    focusY;
   // Freeze the dispatched pointer at each checkpoint. A later click in
   // the batch must not move the cursor on an earlier observation.
   const remember = (image) => {
@@ -64,32 +61,34 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
     // Terminal replies have no browser input to validate. The worker still
     // verifies task ownership and the active tab around this call.
     if (op === 'done' || op === 'ask') return result(op, null, args[0]);
-    if (op === 'screenshot' || op === 'wait') {
-      if (op === 'wait' || !observation) {
-        const mode = op === 'screenshot' ? 'auto' : (args[0] ?? 'change');
-        observation = await waitForFrame(io, mode, observation?.frame ?? before, pointer);
-      }
+    if (op === 'idle') {
+      const { frame, status } = await waitForFrame(io, 'idle', anchor, pointer);
       steps.push(op);
-      if (op === 'screenshot') remember(observation.frame);
-      if (!['stable', 'fixed'].includes(observation.status))
-        return result(observation.status, observation.frame);
-      // An explicit screenshot can be prepared for the next request while
-      // execution continues. Frames used for monitoring and checks stay local.
-      if (op === 'screenshot' && i + 1 < plan.length) io.checkpoint?.(observation.frame, pointer);
-      continue;
+      return result(status === 'stable' ? 'ok' : status, frame);
     }
 
-    // Repeating a wheel gesture can intentionally replace the entire page.
-    // Do not extend that exception to clicking or typing on the new content.
-    const repeat =
-      op === 'scroll' &&
-      lastInput?.op === 'scroll' &&
-      args[0] === lastInput.args[0] &&
-      args[1] === lastInput.args[1] &&
-      args[2] === lastInput.args[2];
-    if (repeat && observation?.status !== 'stable') {
-      observation = await waitForFrame(io, 'auto', before, pointer);
-      if (observation.status !== 'stable') return result(observation.status, observation.frame);
+    // Reuse settled views already required between repeated scrolls. No
+    // extra captures, pauses or preflight images enter the conversation.
+    let reference = anchor;
+    if (repeatsScroll(lastInput, action)) {
+      const { frame, status } = await waitForFrame(io, 'auto', before, pointer);
+      if (status !== 'stable') return result(status, frame);
+      // Scrolling may replace all visible pixels, but it cannot grant
+      // permission to continue the batch on another navigation entry.
+      if (viewChanged(before, frame)) {
+        checks.push({
+          step: i + 1,
+          frame: frame.id,
+          age: Math.ceil(io.now() - frame.at),
+          reason: 'identity',
+        });
+        return result('partial', frame);
+      }
+      reference = frame;
+      if (photos.length < 2 && changeRate(compare(before, frame)) >= 0.01) {
+        remember(frame);
+        io.checkpoint?.(frame, pointer);
+      }
     }
     const typing = ['type', 'press'].includes(op);
     // Navigation can redraw a view between keys. When that sequence ends,
@@ -98,7 +97,7 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
     const continuingNavigation = afterNavigationKey && isNavigationKey(action);
     const chain =
       typing && !afterNavigationKey && ['click', 'doubleclick', 'type', 'press'].includes(lastInput?.op);
-    const reference = repeat ? observation.frame : chain ? before : anchor;
+    if (chain) reference = before;
     const currentTargets = localTargets(action);
     const targets = !lastInput ? plan.flatMap(localTargets) : currentTargets;
     // Keep at most two frame references. Accessing image.png can synchronously
@@ -168,20 +167,18 @@ async function executeSteps(io, plan, anchor, pointer, progress) {
     }
     before = current;
     lastInput = action;
-    observation = undefined;
     if (points(action).length) pointer = points(action).at(-1);
     if (op === 'open' || op === 'back') pointer = undefined;
     if (['click', 'doubleclick'].includes(op)) focusY = args[1];
     // The newly focused control after Tab or submission needs a fresh decision.
     if (
       ((op === 'press' && ['Tab', 'Shift+Tab', 'Enter'].includes(args[0])) || op === 'rightclick') &&
-      plan.slice(i + 1).some((a) => !['screenshot', 'wait'].includes(a.op))
+      i + 1 < plan.length
     ) {
       const fresh = await waitForFrame(io, 'auto', before);
       return result('partial', fresh.frame);
     }
   }
-  observation ??= await waitForFrame(io, 'auto', before, pointer);
-  const outcome = ['fixed', 'stable'].includes(observation.status) ? 'ok' : observation.status;
-  return result(outcome, observation.frame);
+  const { frame, status } = await waitForFrame(io, 'auto', before, pointer);
+  return result(status === 'stable' ? 'ok' : status, frame);
 }

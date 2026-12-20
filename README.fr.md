@@ -36,17 +36,43 @@ L’[adaptateur d’environnement](docs/adapters.md#add-an-environment) peut éc
      Environnement      ◀── Les outils agissent ───    L’agent décide
 ```
 
-Dans la [démonstration hors ligne](examples/offline.js), un autre camion occupe le quai A pendant que le modèle envisage de l’utiliser. L’adaptateur signale le changement avant que le modèle réponde. La [boucle principale](src/core/loop.js) de `runAgent` annule la requête en cours et transmet au modèle l’objectif initial et la liste actualisée des quais libres. Un seul ordre est envoyé pour diriger le camion vers le quai B.
+**Aujourd’hui, ESDA fonctionne en flux quasi continu.** Cette approche convient aux modèles qui fonctionnent par tours successifs. L’environnement peut changer à tout instant, mais les données de chaque requête sont fixées à l’envoi. L’adaptateur détermine quels changements justifient une nouvelle requête. La [boucle principale](src/core/loop.js) de `runAgent` peut annuler la requête en cours et transmettre le nouvel état avec le même objectif et le même historique. [Essayer hors ligne](examples/offline.js).
+
+**Notre objectif de recherche est un modèle qui traite le flux en continu de façon native.** Il recevrait à chaque instant tout l’état observable, y compris pendant les périodes sans changement. À partir de [séquences continues](#entre-deux-captures-décran), il apprendrait à détecter lui-même les changements, à déterminer lesquels comptent pour la tâche et à décider quand agir.
 
 ## Le navigateur comme premier exemple
 
 Avec `runBrowser`, l’adaptateur du navigateur capture régulièrement l’écran en local pendant que le modèle décide où cliquer. Le modèle reçoit une sélection de captures. Les images intermédiaires utilisées pour la surveillance restent sur la machine.
 
-Imaginez que la page vous redirige avant que le modèle réponde. L’adaptateur signale que la capture précédente est périmée. ESDA annule la requête en cours et [en lance une autre](docs/architecture.md#watching-during-inference) avec la nouvelle capture, le même objectif et l’historique des échanges retenus. L’agent reçoit cette mise à jour sans avoir à cliquer ni à envoyer de commande `wait` ou `screenshot`.
+Vous demandez à l’agent de télécharger un rapport. La page indique « Génération en cours ». Pendant que le modèle décide de la suite, le site redirige automatiquement le navigateur vers la page de téléchargement. **Cette redirection suffit à [déclencher le prochain appel au modèle](docs/architecture.md#watching-during-inference).** L’agent n’a encore envoyé aucune commande au navigateur. Le modèle reçoit la nouvelle capture et peut cliquer sur « Télécharger ».
+
+```text
+                     Environment
+                          │
+     Suivre l’écran et détecter les changements
+        Vérifier la validité et la stabilité
+                          │
+                          ▼
+             Transmettre le nouvel état
+                          │
+                          ▼
+                        Agent
+                          │
+            ┌─────────────┼─────────────┐
+            ▼             ▼             ▼
+         Action         Idle          Done
+            │             │
+            ▼             │
+        Exécuter          │
+            │             │
+            └──────┬──────┘
+                   ▼
+              Environment
+```
+
+Si la génération du rapport se poursuit au moment de répondre, le modèle peut renvoyer `idle` seul. Le navigateur ne reçoit aucune commande. L’adaptateur continue les captures et envoie la dernière image dès que l’écran se stabilise après un changement ou que le délai est écoulé.
 
 Une bannière animée sur la même page laisse généralement l’inférence se poursuivre. L’adaptateur vérifie la cible du clic juste avant de l’envoyer. Après chaque série d’actions, la requête suivante inclut une nouvelle capture et un compte rendu des étapes exécutées ou ignorées.
-
-Pour produire des [données d’entraînement pour les modèles qui analysent les interfaces graphiques en continu](#entre-deux-captures-décran), vous pouvez déployer ESDA sur votre propre infrastructure et développer un enregistreur local qui synchronise les images avec les événements du clavier et de la souris.
 
 > [!NOTE]
 > **ESDA est encore au stade expérimental.** Lors des tâches longues, ESDA conserve le texte de la conversation mais retire les captures les plus anciennes du contexte du modèle. L’agent risque alors d’omettre des informations visibles uniquement sur ces images, comme un prix aperçu quelques pages plus tôt. Si la tâche exige un raisonnement complexe, il peut répéter des actions inefficaces ou tirer des conclusions erronées.
@@ -154,13 +180,15 @@ Le modèle peut réévaluer la situation sans répéter le clic. Il renvoie `don
 - **Coordonnées.** Un curseur rose accompagné de ses coordonnées sert de repère sur chaque image envoyée au modèle. ESDA redimensionne une copie de la capture, puis convertit les coordonnées choisies par le modèle à l’échelle de la zone visible d’origine.
 - **Historique.** Le texte des tours acceptés reste dans la conversation. Au bout de 25 tours acceptés, ESDA retire les images des 15 plus anciens. La requête suivante contient les 10 derniers groupes d’images et l’observation actuelle.
 
-Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-déposer, la saisie de texte et les captures intermédiaires. Un emplacement est prévu pour un futur pilote [Chrome](src/environments/chrome/README.md).
+Le [guide des actions](docs/actions.md) détaille le défilement, le glisser-déposer, la saisie de texte et la sélection des captures intermédiaires pendant le défilement. Un emplacement est prévu pour un futur pilote [Chrome](src/environments/chrome/README.md).
 
 ## Entre deux captures d’écran
 
-Imaginez que le modèle reçoive deux captures où le bouton indique **Enregistrer**. Entre les deux, le libellé **Enregistré** apparaît brièvement. Si ces images restent sur la machine, cette confirmation ne parvient pas au modèle. Le compte rendu indique que le clic a été envoyé. À elles seules, les deux captures ne permettent pas de savoir si l’enregistrement a réussi.
+Imaginez que le modèle reçoive deux captures où le bouton indique « Enregistrer ». Entre les deux, le libellé évolue ainsi **Enregistrer → Enregistrement… → Enregistré → Enregistrer**. Le compte rendu confirme que le clic a été envoyé. Seules les images intermédiaires montrent que l’enregistrement a réussi.
 
-Votre enregistreur pourrait conserver toutes les images échantillonnées avant la sélection des images clés. Une [chronologie commune](docs/architecture.md#from-keyframes-to-streaming-observations) montrerait les propositions du modèle, les actions reçues par le navigateur et les changements à l’écran. Un **modèle qui analyse les interfaces graphiques en continu** pourrait apprendre, à partir de ces séquences, quand agir, quand attendre et comment vérifier le résultat d’une action.
+Si vous déployez ESDA sur votre propre infrastructure, vous pouvez développer un enregistreur local qui conserve chaque image avant la sélection des images clés. Placez les images, les décisions du modèle, les entrées clavier et souris réellement envoyées et les résultats d’exécution sur une [chronologie commune](docs/architecture.md#from-keyframes-to-streaming-observations).
+
+Ces séquences pourraient servir à entraîner un **modèle qui traite nativement le flux d’une interface graphique**. Dans cet exemple, il apprendrait à patienter pendant l’enregistrement, à repérer la brève confirmation et à éviter un nouvel envoi lorsque le bouton reprend son aspect initial.
 
 L’option intégrée `--replay` enregistre une sélection de captures, les réponses, les vérifications et les durées pour faciliter le débogage. L’enregistrement de la séquence complète et l’export des données d’entraînement nécessitent un développement spécifique.
 

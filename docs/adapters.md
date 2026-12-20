@@ -58,8 +58,8 @@ The core starts `watch()` alongside a pending model call. The agent can receive 
 Reuse `browserEnvironment(driver)` to retain the [action protocol](actions.md), WebP preprocessing, coordinate mapping and feedback. A driver implements `call(operation, context)` and optionally `watch(context)`. The browser layer uses viewport PNGs. Only the marked WebP copy goes to the model.
 
 1. Bind a fresh task space on `start`. On `resume`, verify the saved binding and current ownership. Never silently claim an unrelated tab.
-2. Provide a fresh viewport observation for `observe`. Use monotonic frame IDs and stable page identity. Return the ordered native frames, including explicit checkpoints.
-3. On `execute`, enforce preflight checks before input. The [shared executor](../src/browser/execute.js) works with capture, clock, receipt and dispatch callbacks. Return the committed prefix even if the next action cannot run.
+2. Provide a fresh viewport observation for `observe`. Use monotonic frame IDs and stable page identity. Return the selected frames in chronological order, with the current view last. The driver controls the capture schedule.
+3. On `execute`, handle a standalone `idle` locally without dispatching input. Sample until a change settles or the sampling budget expires. For input actions, enforce preflight checks before dispatch. The [shared executor](../src/browser/execute.js) works with capture, clock, receipt and dispatch callbacks. Return the committed prefix even if the next action cannot run.
 4. Append an intent before each input and an acknowledgement after it. The [ego lite worker](../src/environments/ego/worker.js) records these separately so a crash cannot silently replay an uncertain input.
 5. On `pause`, hand control back. On `finish`, release only tabs created by the task and respect the keep option.
 

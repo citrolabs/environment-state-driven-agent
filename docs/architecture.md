@@ -44,7 +44,15 @@ The browser adapter keeps monitoring samples local. A redirect can invalidate a 
 
 Ordinary pixel changes on the same page take a different path. A video can change on every sample while a nearby button stays put. The [executor](../src/browser/execute.js) waits for the proposed coordinates and checks the actual target before dispatch. The [sampling code](../src/browser/vision.js) bounds the settling period so a moving page cannot block observation indefinitely.
 
+## Delivery after a decision
+
+The browser adapter owns capture timing. After an input batch it selects the latest frame using the existing settling policy. A standalone `idle` proposal sends no input and leaves the task running. The adapter compares samples against the last model view at a target interval of 100 ms and budgets up to 3 seconds for a change and settling. Capture latency can extend the final sample. The adapter returns the latest frame even when the screen remains unchanged. It makes no judgment about the meaning of the content.
+
 ## From keyframes to streaming observations
+
+ESDA approximates streaming through discrete requests. Each model call receives a fixed input, so the adapter selects what to send and when to start another call. This keeps the browser loop compatible with a model that takes a sequence of turns.
+
+In a native streaming design, the model would receive the complete observable state at each time step. For the browser, that means each sampled view, including intervals with no input or visible change. The model could learn which transitions warrant action. Capture, input validation and dispatch would remain outside the model.
 
 Consider this hypothetical recording of a save operation.
 
@@ -63,6 +71,8 @@ Consider this hypothetical recording of a save operation.
 The model receives A and B. Both show _Save_. A click receipt confirms that the browser received the input. Only the local sequence contains _Saving..._ and _Saved_, so the model cannot use that confirmation unless the adapter includes it in an update.
 
 If you build a recorder for your own deployment, you can retain each sampled frame before filtering. Use a shared monotonic clock for frame capture, keyframe selection, model request and cancellation, proposal, individual input dispatch and application feedback. Keeping proposals separate from actual inputs is essential. If a three-step plan stops after one click, only the click belongs in the executed trajectory.
+
+The unchanged intervals matter too. They show how long the application took to respond and what happened while the agent sent no further input. A pause during inference is not necessarily a deliberate choice to stay idle. Keep request timings and explicit `idle` decisions separate when preparing training examples.
 
 This is a research direction for streaming GUI models. The existing [replay](../src/runtime/replay.js) saves selected observations and diagnostics. It does not archive the continuous sample stream or export training data.
 
@@ -85,6 +95,7 @@ This is a research direction for streaming GUI models. The existing [replay](../
 - Preserve every accepted message. After accepted turns 25, 40, 55 and so on, clear images from the earliest 15 remaining turns. Multiple images in a turn expire together. A separate payload limit can omit additional groups.
 - OpenAI Responses, OpenAI Chat Completions and DeepSeek Chat Completions share an observation contract. Each adapter must correctly encode the current screenshot and history, reject refusals, and surface truncation, missing usage and transport errors. No credentials or provider error bodies enter events.
 - Both built-in providers request non-reasoning operation on every turn. OpenAI defaults to [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) with [effort `none`](https://developers.openai.com/api/docs/guides/reasoning) in both Responses and Chat Completions. DeepSeek sends [`thinking.type` set to `disabled`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/). Never retry a rejected request with those settings removed.
+- A model cannot schedule screenshots or fixed delays. Only a standalone, argument-free `idle` can yield the turn. It uses a request and zero inputs. The next decision receives the adapter’s selected frame and the idle outcome.
 - Browser actions are parsed atomically, then executed in order. The worker records intent and a receipt around each input. If a later step fails, retain the actual prefix. Never replay it automatically.
 - Native screenshots remain unmarked. Only the model copy is resized and annotated. Guard page identity, viewport, time, global changes and local targets. A scroll origin specifies a region, so it has no point-target guard. One fresh decision after an overlay interruption may ignore the overlay signal on its first input only. Terminal answers skip pixel checks and retain ownership checks.
 - Allow two consecutive navigation keys across redraws. Before a third, return a fresh observation and discard the remaining steps. Include the executed prefix and skipped suffix in the next model request. Check pixels on entry and again against the model image when switching to another input. Check ownership, page identity, navigation entry, viewport and freshness before every press. Frames sampled for monitoring never authorize the next target.

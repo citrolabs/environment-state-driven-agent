@@ -2,6 +2,18 @@ import { isInput, isNavigationKey } from './dsl.js';
 
 export const navigationLimit = 2;
 
+// Repeated wheel gestures share a scroll region and direction. Their
+// distances can differ. Only these batches may yield intermediate views.
+export function repeatsScroll(previous, action) {
+  return (
+    previous?.op === 'scroll' &&
+    action.op === 'scroll' &&
+    previous.args[0] === action.args[0] &&
+    previous.args[1] === action.args[1] &&
+    previous.args[2] === action.args[2]
+  );
+}
+
 // Both the browser adapter and standalone executor accept full proposals.
 // Only the executable prefix may influence target checks or reach a driver.
 export function executablePrefix(plan) {

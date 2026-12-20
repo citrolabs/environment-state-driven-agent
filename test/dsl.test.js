@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, address } from '../src/browser/dsl.js';
+import { parse, address, commands, isInput } from '../src/browser/dsl.js';
 import { InvalidPlan } from '../src/core/loop.js';
 const view = { width: 320, height: 240 };
 
@@ -34,14 +34,14 @@ test('validates all steps before dispatch, including the end of a drag', () => {
   }
   assert.throws(() => parse('click 1 2 || wait', view, 1), InvalidPlan);
   assert.throws(() => address('https://name:secret@example.com/'), InvalidPlan);
-  assert.equal(parse('open https://example.com || wait', view)[0].args[0], 'https://example.com/');
+  assert.equal(parse('open https://example.com', view)[0].args[0], 'https://example.com/');
 });
 
 test('literal pipes, multiline prose and terminal messages never generate a hidden action', () => {
-  const line = 'type "first || second" || type\nLine 1\n\nLine 2 \\|| press Enter || wait 10';
+  const line = 'type "first || second" || type\nLine 1\n\nLine 2 \\|| press Enter || press Tab';
   assert.deepEqual(
     parse(line, view).map((a) => a.args[0]),
-    ['first || second', 'Line 1\n\nLine 2 || press Enter', 10],
+    ['first || second', 'Line 1\n\nLine 2 || press Enter', 'Tab'],
   );
   for (const op of ['ask', 'done']) {
     const body = '1. **Findings**\n\nclick 1 2\nx || y';
@@ -49,4 +49,32 @@ test('literal pipes, multiline prose and terminal messages never generate a hidd
   }
   assert.equal(parse('type\n\nIndent\n', view)[0].args[0], '\nIndent\n');
   assert.deepEqual(parse('scroll 319 239 up 1', view)[0].args, [319, 239, 'up', 1]);
+});
+
+test('idle is a standalone decision and cannot express a delay or request a screenshot', () => {
+  const plan = parse('idle', view);
+  assert.deepEqual(plan, [{ op: 'idle', args: [] }]);
+  assert.equal(isInput(plan[0]), false);
+  assert.match(commands, /\bidle\b/);
+  assert.doesNotMatch(commands, /\b(wait|screenshot|milliseconds)\b/);
+  for (const reply of [
+    'idle 100',
+    'idle || press Enter',
+    'click 2 3 || idle',
+    'idle || idle',
+    'open https://example.com || idle',
+    'back || idle',
+    'done complete || idle',
+    'wait',
+    'wait 800',
+    'screenshot',
+    'click 2 3 || wait 500 || screenshot',
+    'done complete || screenshot',
+    'ask proceed || wait 200',
+  ])
+    assert.throws(() => parse(reply, view), InvalidPlan, reply);
+  assert.equal(
+    parse('type "idle || wait 500 || screenshot"', view)[0].args[0],
+    'idle || wait 500 || screenshot',
+  );
 });

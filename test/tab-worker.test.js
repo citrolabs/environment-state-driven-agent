@@ -79,36 +79,32 @@ test('workers reuse private heat across calls, render overlays separately, and f
   assert.equal(disabled.motionState, undefined);
 });
 
-test('the worker publishes an explicit checkpoint before the next input, without preflight images', async (t) => {
+test('the worker publishes a settled scroll checkpoint before the next wheel event', async (t) => {
   const f = await fixture(t);
   const start = await f.call('resume');
-  const order = [];
+  const original = f.p1.cdp;
+  const png = pngjs.PNG.sync.write(image(145)).toString('base64');
+  const { readCheckpoint } = await import('../src/environments/ego/driver.js');
+  let wheels = 0;
+  f.p1.cdp = async (method) =>
+    method === 'Page.captureScreenshot' && wheels > 0 ? { data: png } : original(method);
   f.p1.mouse = {
-    click: async (x) => {
-      if (x === 60) {
-        const { readCheckpoint } = await import('../src/environments/ego/driver.js');
-        const frame = readCheckpoint(f.dir, 0);
-        assert.deepEqual(frame.pointer, [20, 30]);
-        assert.equal(frame.width, 320);
-        assert.equal(pngjs.PNG.sync.read(frame.png).height, 240);
-        assert.equal(readCheckpoint(f.dir, 1), undefined);
-        order.push('frame');
-      }
-      order.push(x);
+    move: async () => {},
+    wheel: async () => {
+      if (++wheels === 1) return;
+      const frame = readCheckpoint(f.dir, 0);
+      assert.deepEqual(frame.pointer, [20, 30]);
+      assert.equal(frame.width, 320);
+      assert.equal(pngjs.PNG.sync.read(frame.png).data[0], 145);
+      assert.equal(readCheckpoint(f.dir, 1), undefined);
     },
   };
-  const out = await f.call(
-    'execute',
-    [
-      { op: 'click', args: [20, 30] },
-      { op: 'wait', args: [50] },
-      { op: 'screenshot', args: [] },
-      { op: 'click', args: [60, 40] },
-    ],
-    { checkpoints: true, sequence: start.sequence },
-  );
+  const scroll = { op: 'scroll', args: [20, 30, 'down', 300] };
+  const out = await f.call('execute', [scroll, scroll], { checkpoints: true, sequence: start.sequence });
   assert.equal(out.status, 'ok', out.error);
-  assert.deepEqual(order, [20, 'frame', 60]);
+  assert.equal(wheels, 2);
+  assert.equal(out.frames.length, 2);
+  assert.equal(out.frames[0].id, readCheckpoint(f.dir, 0).id);
 });
 
 test('navigation invalidates identical pixels even when learning is disabled', async (t) => {
@@ -228,27 +224,20 @@ test('worker transfers the review to a new plan, retaining the original navigati
     },
   };
   const click = (prev, x, reviewed) =>
-    f.call(
-      'execute',
-      [
-        { op: 'click', args: [x, 120] },
-        { op: 'wait', args: [100] },
-      ],
-      {
-        anchorId: prev.frames.at(-1).id,
-        anchorNav: prev.frames.at(-1).nav,
-        motion: prev.motionState,
-        sequence: prev.sequence,
-        reviewed,
-      },
-    );
+    f.call('execute', [{ op: 'click', args: [x, 120] }], {
+      anchorId: prev.frames.at(-1).id,
+      anchorNav: prev.frames.at(-1).nav,
+      motion: prev.motionState,
+      sequence: prev.sequence,
+      reviewed,
+    });
   const rejected = await click(start, 290, false);
   assert.equal(rejected.status, 'stale');
   data = pngjs.PNG.sync.write(image(0)).toString('base64');
   const accepted = await click(rejected, 260, true);
   assert.equal(accepted.status, 'ok', accepted.error);
   assert.equal(accepted.checks[0].reviewed, true);
-  assert.deepEqual(accepted.steps, ['click', 'wait']);
+  assert.deepEqual(accepted.steps, ['click']);
   nav++;
   const changed = await click(accepted, 260, true);
   assert.equal(changed.status, 'stale');

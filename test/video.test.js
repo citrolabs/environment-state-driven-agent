@@ -74,15 +74,16 @@ test('a new obstruction, changed button, or identity change between reviews bloc
   }
 });
 
-test('passive steps do not disqualify the only click or replace its original reference', async () => {
+test('the environment chooses the final frame after confirming a stable click beside a moving scene', async () => {
   const { io, run } = video([scene(10, true), scene(11, true)]);
-  const result = await run('click 280 120 || wait 500 || screenshot');
+  const result = await run('click 280 120');
   assert.equal(result.status, 'ok');
-  assert.deepEqual(result.steps, ['click', 'wait', 'screenshot']);
+  assert.deepEqual(result.steps, ['click']);
   assert.equal(result.checks.length, 2);
   assert.deepEqual(io.inputs, ['click']);
-  assert.equal(result.changed, false, 'A remote cut is not progress after a passive wait');
-  assert.equal(io.now(), 500 + 3 * 110);
+  assert.equal(result.changed, false, 'A remote cut is not progress after automatic settling');
+  assert.equal(result.frames.length, 1);
+  assert.equal(result.frames[0].id, io.count);
 });
 
 test('motion alone cannot reset the repeated-click notice or cause a second dispatch', async () => {

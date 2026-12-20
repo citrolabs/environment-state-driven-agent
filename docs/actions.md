@@ -16,25 +16,29 @@ One reply is a batch of up to eight actions separated by `||`. Use lowercase ver
 | `press Enter`                         | Press one allowed key or chord                                                                                |
 | `open https://example.com/`           | Navigate to a full HTTP(S) address without credentials                                                        |
 | `back`                                | Navigate to the previous entry                                                                                |
-| `wait`                                | Have the browser adapter wait for a change and a stable frame, subject to a timeout                           |
-| `wait 500`                            | Wait a fixed 1–5000 milliseconds                                                                              |
-| `screenshot`                          | Include an intermediate frame in the next model request. Limit two per batch                                  |
+| `idle`                                | Yield this turn without sending input. Use alone, with no arguments. The adapter supplies the next frame.     |
 | `done The heading is Example Domain.` | Finish and return an answer                                                                                   |
 | `ask Please sign in.`                 | Pause and hand control to a person                                                                            |
 
 ## Batch boundaries
 
-All arguments are validated before dispatch. A batch has a 4,096-character ceiling. A truncated output cannot run. Navigation must come first and may only be followed by waits or screenshots.
+All arguments are validated before dispatch. A batch has a 4,096-character ceiling. A truncated output cannot run. `open`, `back`, `idle`, `done` and `ask` must each stand alone.
 
 ```text
-scroll 580 430 down 360 || wait 180 || screenshot || scroll 580 430 down 360
+scroll 580 430 down 360 || scroll 580 430 down 360
 ```
 
-The browser adapter supplies the final screenshot automatically. In a batch, `wait` controls when execution continues and `screenshot` selects an additional intermediate image. Neither command is required for the adapter to [signal changes during inference](architecture.md#watching-during-inference).
+The browser adapter chooses when to sample and sends the final screenshot automatically. Stop the batch when the next step depends on the result. For repeated scrolls at the same point in the same direction, the adapter can reuse up to two changed, settled views that it already captured between inputs. Only the final image supplies coordinates for the next decision. A redirect between scrolls stops the batch even if the new page looks identical.
 
 Model history retains at most 25 turns of images, each with up to two intermediate views and one final view. If a request would exceed the inline byte budget, older image groups are omitted first.
 
-Input delivery is ordered. It cannot be rolled back. A later step can fail even after the entire batch passed the parser. Tab, Shift+Tab, Enter and a context menu require another decision before further inputs. A changed screen can interrupt a batch between inputs. Wait and screenshot never bypass the next check.
+Input delivery is ordered. It cannot be rolled back. A later step can fail even after the entire batch passed the parser. Tab, Shift+Tab, Enter and a context menu require another decision before further inputs. A changed screen can interrupt a batch between inputs.
+
+### Idle
+
+If the task is still in progress and no input is appropriate, reply with `idle` alone. For example, a file upload may still be in progress. The adapter checks for changes against the last supplied frame, including changes that happened during inference. It returns a fresh frame once the screen settles or the local sampling budget expires. A timeout can return an unchanged or moving screen.
+
+An idle turn uses a model request and no browser inputs. The task remains active. This is separate from [automatic updates during inference](architecture.md#watching-during-inference). The model cannot specify a delay or request a capture. A batch containing a retired `wait` or `screenshot` command is rejected before dispatch.
 
 ### Navigation keys
 
@@ -44,7 +48,7 @@ click 420 300 || press ArrowDown || press PageDown
 
 Use at most **two consecutive navigation keys**. Arrow keys, `Home`, `End`, `PageUp` and `PageDown` share this limit. The first key gets the usual visual check. The second can follow through a redraw. Both keys require control of the active tab, the same page and navigation entry, an unchanged viewport and a fresh check.
 
-A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. Waits and screenshots neither count nor reset the sequence. Other inputs end it and keep their usual checks. Before pressing Enter after navigation, for example, ESDA checks the screen against the model image.
+A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. Other inputs end it and keep their usual checks. Before pressing Enter after navigation, for example, ESDA checks the screen against the model image.
 
 Use a sequence only when the next key is predictable. A new dialog on the same page could receive the remaining keys. With `--single`, ESDA supplies the model with a fresh screenshot after each action.
 

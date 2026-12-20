@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describeSteps, dispatchBatch, executablePrefix, navigationLimit } from './batch.js';
+import { describeSteps, dispatchBatch, executablePrefix, navigationLimit, repeatsScroll } from './batch.js';
 import { parse, isInput } from './dsl.js';
 import { modelFrame, toViewport } from './model-frame.js';
 import { instructions } from './prompt.js';
@@ -15,16 +15,19 @@ const messages = {
   resized: 'The viewport changed. Locate the controls again.',
   check_timeout: 'The preflight check timed out.',
   moving: 'The screen is still changing.',
-  unchanged: 'The wait ended without a visible update.',
+  unchanged: 'No visible change before the sampling timeout.',
 };
 
 function feedback(result, plan, reason) {
-  const count = result.steps.length;
   const status = result.status === 'partial' && reason ? 'stale' : result.status;
+  // Tab changes travel with the observation until the model accepts it.
+  const detail = status === 'popup' ? '' : messages[status];
+  if (plan[0].op === 'idle') return ['Idle. No browser input sent.', detail].filter(Boolean).join(' ');
+  const count = result.steps.length;
   return [
     'Executed ' + count + '/' + plan.length + ' · ' + describeSteps(plan, 0, count),
     'Skipped · ' + describeSteps(plan, count),
-    status === 'popup' ? '' : messages[status],
+    detail,
   ]
     .filter(Boolean)
     .join('\n');
@@ -67,10 +70,10 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
     const { anchor, frames, reviewed = false } = observation;
     tabChanged = false;
     const prepared = new Map();
-    // Encode an explicit checkpoint while later inputs run. The final receipt
+    // Encode a scroll checkpoint while later inputs run. The final receipt
     // remains authoritative. Guard samples must never reach an upload queue.
     const onCheckpoint =
-      prefetch && plan.slice(0, -1).some((a) => a.op === 'screenshot')
+      prefetch && plan.some((action, i) => repeatsScroll(plan[i - 1], action))
         ? (frame) => {
             if (prepared.has(frame.id)) return;
             prepared.set(
@@ -109,7 +112,9 @@ export function browserEnvironment(driver, { url, keep = false, single = false, 
     receipt.observation.reviewed = Boolean(review);
     const sent = plan.slice(0, steps.length).filter(isInput);
     receipt.failedCheck =
-      (status === 'stale' && !review) || status === 'check_timeout' || (status === 'resized' && !sent.length);
+      (status === 'stale' && !review) ||
+      status === 'check_timeout' ||
+      (status === 'resized' && !sent.length && isInput(plan[0]));
     const batch = sent.length && result.changed === false ? JSON.stringify(sent) : '';
     repeats = batch && batch === previous ? repeats + 1 : batch ? 1 : 0;
     previous = batch;

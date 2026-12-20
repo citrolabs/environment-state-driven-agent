@@ -33,8 +33,7 @@ const syntax = {
   type: 'text',
   open: 'url',
   back: '',
-  wait: '[milliseconds]',
-  screenshot: '',
+  idle: '',
   done: 'answer',
   ask: 'question',
 };
@@ -42,7 +41,7 @@ export const commands = Object.entries(syntax)
   .map(([verb, args]) => (verb + ' ' + args).trim())
   .join(', ');
 const pointer = new Set(['click', 'doubleclick', 'rightclick', 'hover', 'drag', 'scroll']);
-export const isInput = ({ op }) => !['screenshot', 'wait', 'done', 'ask'].includes(op);
+export const isInput = ({ op }) => !['idle', 'done', 'ask'].includes(op);
 export const isNavigationKey = (action) => action?.op === 'press' && navigationKeys.includes(action.args[0]);
 export function points({ op, args }) {
   if (!pointer.has(op)) return [];
@@ -76,6 +75,11 @@ function split(line) {
   }
 }
 
+// Old replies can still appear in restored history. Reject retired verbs as
+// instructions, while keeping them valid inside quoted or escaped prose.
+const retired = new Set(['wait', 'screenshot']);
+const idleHint =
+  'The browser sends updates automatically. Return idle alone with no arguments only when no input is needed.';
 const terminal = /^(done|ask)(?: +|\n|$)/;
 const prose = /^type[ \n]/;
 function body(raw, final, multiline) {
@@ -91,7 +95,10 @@ function body(raw, final, multiline) {
   if (text === undefined) {
     if (final) {
       for (const [, op] of raw.matchAll(/(?<!\\)\|\|\s*([a-z]+)(?=\s|\||$)/gu))
-        requirePlan(!Object.hasOwn(syntax, op), 'Return done or ask alone. Escape literal pipes as \\||.');
+        requirePlan(
+          !Object.hasOwn(syntax, op) && !retired.has(op),
+          'Return done or ask alone. Escape literal pipes as \\||.',
+        );
     }
     text = raw.replaceAll('\\||', '||');
     if (!final && !multiline) requirePlan(!/["\\]/.test(text), hint);
@@ -116,6 +123,7 @@ function action(part, { width, height }) {
     'Separate actions with ||. Only type, done and ask may span lines.',
   );
   const [, op, raw = ''] = /^([a-z]+)(?: +(.+))?$/u.exec(part.trim()) ?? [];
+  requirePlan(!retired.has(op) && !(op === 'idle' && raw), idleHint);
   requirePlan(Object.hasOwn(syntax, op), 'Use a supported lowercase command such as click x y.');
   if (op === 'type') return { op, args: [body(raw, false, false)] };
   if (op === 'open') return { op, args: [address(raw)] };
@@ -126,8 +134,8 @@ function action(part, { width, height }) {
   }
   const tokens = raw ? raw.split(/ +/) : [];
   const expected = syntax[op] ? syntax[op].split(' ').length : 0;
-  const hint = 'Expected ' + op + ' ' + syntax[op] + '.';
-  requirePlan(tokens.length === expected || (op === 'wait' && !raw), hint);
+  const hint = 'Expected ' + (op + ' ' + syntax[op]).trim() + '.';
+  requirePlan(tokens.length === expected, hint);
   const args = tokens.map((s, i) => {
     if (op === 'scroll' && i === 2) {
       requirePlan(s === 'down' || s === 'up', 'Use scroll x y down 300 or scroll x y up 300.');
@@ -136,7 +144,6 @@ function action(part, { width, height }) {
     requirePlan(/^\d+$/.test(s), hint + ' Use unsigned integers.');
     return Number(s);
   });
-  if (op === 'wait' && raw) requirePlan(args[0] >= 1 && args[0] <= 5000, 'Use wait or wait 1–5000.');
   if (op === 'scroll') requirePlan(args[3] >= 1 && args[3] <= 3000, 'Scroll distance must be 1–3000.');
   for (const [x, y] of points({ op, args })) {
     requirePlan(x < width && y < height, 'Use x in 0–' + (width - 1) + ' and y in 0–' + (height - 1) + '.');
@@ -153,16 +160,14 @@ export function parse(reply, viewport, limit = 8) {
   if (text.endsWith('\n') && prose.test(parts.at(-1)) && parts.at(-1).includes('\n'))
     parts[parts.length - 1] += '\n';
   requirePlan(parts.length <= limit, 'Return at most ' + limit + ' action(s).');
-  let photos = 0;
   return parts.map((part, i) => {
     try {
       const a = action(part, viewport);
-      if (['done', 'ask'].includes(a.op)) requirePlan(parts.length === 1, 'Return done or ask alone.');
-      if (a.op === 'screenshot') requirePlan(++photos <= 2, 'Use at most two intermediate screenshots.');
-      if (['open', 'back'].includes(a.op))
+      if (a.op === 'idle') requirePlan(parts.length === 1, idleHint);
+      if (['open', 'back', 'done', 'ask'].includes(a.op))
         requirePlan(
-          i === 0 && parts.slice(1).every((p) => /^(wait|screenshot)( |$)/.test(p)),
-          'Navigate first, then only wait or screenshot.',
+          parts.length === 1,
+          'Return ' + a.op + ' alone. The browser supplies the next view automatically.',
         );
       return a;
     } catch (error) {

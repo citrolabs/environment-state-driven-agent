@@ -39,6 +39,10 @@ test('every guide connects automatic state updates to the adapter contract and b
     assert.ok(intro.includes('docs/adapters.md#add-an-environment'), name);
     assert.ok(intro.includes('examples/offline.js'), name);
     assert.ok(text.includes('docs/architecture.md#watching-during-inference'), name);
+    assert.ok(text.includes('`idle`'), name);
+    assert.match(intro, /\[1\] \[2\] \[3\]/, name);
+    assert.match(text, /Action +Idle +Done/, name);
+    assert.doesNotMatch(text, /`(wait|screenshot)`/, name);
     assert.match(text, /\| `--no-watch`\s*\|/, name);
   }
 });

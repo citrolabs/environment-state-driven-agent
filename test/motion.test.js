@@ -145,8 +145,8 @@ test('with motion learning off, a view change still invalidates the request', as
   assert.equal(watched.checks[0].reason, 'identity');
 });
 
-test('local motion does not cancel inference, delay ordinary settling or satisfy a change wait', async () => {
-  for (const mode of ['watch', 'auto', 'change', 300]) {
+test('local motion does not cancel inference, delay ordinary settling or end idle early', async () => {
+  for (const mode of ['watch', 'auto', 'idle']) {
     const { motion, anchor } = train();
     const io = movingRobot(motion, [panel(180), panel(60)]);
     if (mode === 'watch') {
@@ -155,8 +155,8 @@ test('local motion does not cancel inference, delay ordinary settling or satisfy
       assert.equal(result.frames.length, 0);
     } else {
       const result = await waitForFrame(io, mode, anchor);
-      assert.equal(result.status, mode === 'change' ? 'unchanged' : mode === 'auto' ? 'stable' : 'fixed');
-      assert.equal(io.now(), mode === 'change' ? 3000 : 300);
+      assert.equal(result.status, mode === 'idle' ? 'unchanged' : 'stable');
+      assert.equal(io.now(), mode === 'idle' ? 3000 : 300);
     }
   }
 });
@@ -174,11 +174,11 @@ test('full-screen motion returns one fresh frame but cannot authorize a blind cl
   assert.deepEqual(blocked.inputs, []);
 });
 
-test('a hot region cannot hide a local wait target or authorize an all-hot target', async () => {
+test('a hot region cannot hide a local change during idle or authorize an all-hot target', async () => {
   const { motion, anchor } = train();
   const trigger = panel(180, 192, 240, [241, 60, 28, 26]);
   const io = movingRobot(motion, [trigger]);
-  const observed = await waitForFrame(io, 'change', anchor, [254, 73]);
+  const observed = await waitForFrame(io, 'idle', anchor, [254, 73]);
   assert.equal(observed.status, 'stable');
   const full = train(image);
   // A repeating video can return to the same color by coincidence.
