@@ -1,0 +1,82 @@
+# Browser actions
+
+[Home](../README.md) · [Architecture](architecture.md)
+
+One reply is a batch of up to eight actions separated by `||`. Use lowercase verbs. Coordinates are integer pixels in the last model image with the origin at its top left. A 1280 × 720 image has valid coordinates from `0 0` through `1279 719`.
+
+| Command                               | Meaning                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `click 210 75`                        | Click the target                                                                                              |
+| `doubleclick 210 75`                  | Double-click the target                                                                                       |
+| `rightclick 210 75`                   | Open a context menu                                                                                           |
+| `hover 210 75`                        | Move the pointer                                                                                              |
+| `drag 50 90 180 90`                   | Drag between two points                                                                                       |
+| `scroll 400 300 down 350`             | Move to a scrollable region and show content below. Use `up` for content above. Distance is 1–3000 CSS pixels |
+| `type travel notes`                   | Insert text at the current focus                                                                              |
+| `press Enter`                         | Press one allowed key or chord                                                                                |
+| `open https://example.com/`           | Navigate to a full HTTP(S) address without credentials                                                        |
+| `back`                                | Navigate to the previous entry                                                                                |
+| `wait`                                | Observe a change and wait for the screen to settle                                                            |
+| `wait 500`                            | Wait a fixed 1–5000 milliseconds                                                                              |
+| `screenshot`                          | Keep an intermediate image. Limit two per batch                                                               |
+| `done The heading is Example Domain.` | Finish and return an answer                                                                                   |
+| `ask Please sign in.`                 | Pause and hand control to a person                                                                            |
+
+## Batch boundaries
+
+All arguments are validated before dispatch. A batch has a 4,096-character ceiling. A truncated output cannot run. Navigation must come first and may only be followed by waits or screenshots.
+
+```text
+scroll 580 430 down 360 || wait 180 || screenshot || scroll 580 430 down 360
+```
+
+The last observation is automatic. Model history retains at most 25 turns of images, each with up to two intermediate views and one final view. If a request would exceed the inline byte budget, older image groups are omitted first.
+
+Input delivery is ordered. It cannot be rolled back. A later step can fail even after the entire batch passed the parser. Tab, Shift+Tab, Enter and a context menu require another decision before further inputs. A changed screen can interrupt a batch between inputs. Wait and screenshot never bypass the next check.
+
+### Navigation keys
+
+```text
+click 420 300 || press ArrowDown || press PageDown
+```
+
+Use at most **two consecutive navigation keys**. Arrow keys, `Home`, `End`, `PageUp` and `PageDown` share this limit. The first key gets the usual visual check. The second can follow through a redraw. Both keys require control of the active tab, the same page and navigation entry, an unchanged viewport and a fresh check.
+
+A third consecutive key stops the batch before that key. ESDA returns the latest image and discards the rest of the plan. Waits and screenshots neither count nor reset the sequence. Other inputs end it and keep their usual checks. Before pressing Enter after navigation, for example, ESDA checks the screen against the model image.
+
+Use a sequence only when the next key is predictable. A new dialog on the same page could receive the remaining keys. Use `--single` to inspect each result before deciding again.
+
+### Execution receipts
+
+After each batch, the next decision gets the latest image and a receipt in proposal order. For a four-key proposal, the receipt can look like this.
+
+```text
+Executed 2/4 · press ArrowDown || press ArrowLeft
+Skipped · press ArrowUp || press ArrowRight
+Observation required after 2 consecutive navigation keys. Reassess using the latest image.
+```
+
+An executed input was dispatched. The image shows its effect. A skipped step was never dispatched and will not run automatically. Coordinates refer to the original model image. The receipt identifies typed text and URLs by their step number in the previous proposal to avoid repeating private content.
+
+## Text
+
+For a single line containing quotes, backslashes or literal double pipes, use a complete JSON string.
+
+```text
+type "a || b" || press Enter
+```
+
+For multiline input, start the text immediately below `type`. Literal double pipes in unquoted text are escaped with a backslash.
+
+```text
+type
+First paragraph.
+
+The operator \|| means an alternative here.
+```
+
+The first newline introduces the body. An additional newline inserts a paragraph break. The terminal actions `done` and `ask` accept multiline Markdown and must be sent alone.
+
+## Keys
+
+`Enter`, `Tab`, `Shift+Tab`, `Escape`, `Space`, `Backspace`, `Delete`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `ControlOrMeta+A`. The select-all aliases `Cmd+A` and `Ctrl+A` are normalized to the platform chord.

@@ -1,0 +1,29 @@
+import { runBrowser, openai, deepseek, browserEnvironment, EgoDriver } from 'environment-state-driven-agent';
+import { runAgent, type Environment } from 'environment-state-driven-agent/core';
+
+const gpt = openai({ apiKey: 'example', api: 'responses' });
+const flash = deepseek({ apiKey: 'example', files: false });
+void runBrowser({ goal: 'Read the title', model: gpt });
+void runBrowser({ resume: 'abcdefabcdefabcd', model: flash });
+void runAgent({
+  goal: 'Find a label',
+  model: gpt,
+  environment: browserEnvironment(new EgoDriver({ journal: 'events.jsonl' })),
+});
+const counter: Environment = {
+  instructions: 'Observe a counter',
+  async observe() {
+    return { text: '0' };
+  },
+  parse(text) {
+    return [{ op: text }];
+  },
+  async execute() {
+    return { status: 'done', steps: [], message: 'ok' };
+  },
+};
+void runAgent({ goal: 'Read the value', environment: counter, model: async ({ text }) => ({ text }) });
+// @ts-expect-error A new task requires a goal.
+void runBrowser({ model: gpt });
+// @ts-expect-error Chrome is deliberately not implemented.
+void runBrowser({ goal: 'Read the title', model: gpt, browser: 'chrome' });

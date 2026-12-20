@@ -1,0 +1,154 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+  appendFileSync,
+  writeFileSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runBrowser } from '../src/index.js';
+import { screenshot } from './support.js';
+
+function options(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'esda-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const calls = [];
+  let id = 0;
+  return {
+    directory,
+    calls,
+    goal: 'Private task',
+    replay: true,
+    driver: ({ journal }) => ({
+      async call(op, args) {
+        calls.push(op);
+        if (op === 'start')
+          appendFileSync(journal, JSON.stringify({ state: 'created', spaceId: 3, name: 'test' }) + '\n');
+        if (op === 'execute') {
+          const [{ op: verb, args: values }] = args.plan;
+          if (['done', 'ask'].includes(verb)) return { status: verb, message: values[0], steps: [] };
+          appendFileSync(journal, JSON.stringify({ request: args.request, state: 'sent', op: verb }) + '\n');
+          return { status: 'ok', steps: [verb], frames: [screenshot(++id)] };
+        }
+        return { status: 'ok', frames: [screenshot(++id)] };
+      },
+    }),
+  };
+}
+
+test('replay escapes untrusted text and a resume restores exact observations without redispatch', async (t) => {
+  const opts = options(t);
+  const model = async () => ({ text: 'type <script>private()</script>', usage: { total: 12 } });
+  const first = await runBrowser({ ...opts, model, rounds: 1 });
+  assert.equal(first.status, 'paused');
+  const dir = join(opts.directory, first.id);
+  const journal = readFileSync(join(dir, 'events.jsonl'), 'utf8');
+  assert.doesNotMatch(journal, /private|script|base64/i);
+  const html = readFileSync(first.replay, 'utf8');
+  assert.match(html, /&lt;script&gt;private/);
+  assert.doesNotMatch(html, /<script>private/);
+  const bytes = readFileSync(join(dir, 'replay', '1.model.webp'));
+  assert.equal(statSync(join(dir, 'resume', 'context.json')).mode & 0o777, 0o600);
+  const second = await runBrowser({
+    ...opts,
+    goal: 'Continue',
+    resume: first.id,
+    model: async ({ goal, text, history }) => {
+      assert.equal(goal, 'Private task');
+      assert.match(text, /Continue/);
+      assert.deepEqual(history[0].frames[0].webp, bytes);
+      assert.equal(history[0].reply, 'type <script>private()</script>');
+      return { text: 'done confirmed' };
+    },
+  });
+  assert.equal(second.status, 'done');
+  assert.equal(second.inputs, 1);
+  assert.equal(second.requests, 2);
+  assert.equal(second.tokens.total, 12);
+  assert.deepEqual(opts.calls, ['start', 'execute', 'pause', 'resume', 'execute', 'finish']);
+  assert.equal(existsSync(join(dir, 'resume')), false);
+  assert.match(readFileSync(second.replay, 'utf8'), /done confirmed/);
+  await assert.rejects(runBrowser({ ...opts, model, resume: first.id }), /finished/);
+});
+
+test('unknown dispatch requires verification before normal resume, even without a replay', async (t) => {
+  const opts = { ...options(t), replay: false, model: async () => ({ text: 'ask Sign in' }) };
+  const task = await runBrowser(opts);
+  const dir = join(opts.directory, task.id);
+  assert.equal(existsSync(join(dir, 'replay')), false);
+  appendFileSync(
+    join(dir, 'events.jsonl'),
+    JSON.stringify({ state: 'sending', op: 'press', request: '1' }) + '\n',
+  );
+  await assert.rejects(runBrowser({ ...opts, resume: task.id }), /verified/);
+  assert.deepEqual(opts.calls, ['start', 'execute', 'pause']);
+  const done = await runBrowser({
+    ...opts,
+    resume: task.id,
+    verified: true,
+    model: async ({ text }) => {
+      assert.match(text, /unknown/i);
+      return { text: 'done verified' };
+    },
+  });
+  assert.equal(done.status, 'done');
+});
+
+test('Chrome stays explicitly unavailable and never falls through to another driver', async (t) => {
+  const opts = options(t);
+  await assert.rejects(
+    runBrowser({ ...opts, browser: 'chrome', model: async () => assert.fail() }),
+    /Chrome/,
+  );
+  assert.deepEqual(opts.calls, []);
+});
+test('a corrupt recovery manifest cannot expose task text or open a browser', async (t) => {
+  const opts = { ...options(t), model: async () => ({ text: 'ask Pause' }) };
+  const task = await runBrowser(opts);
+  const dir = join(opts.directory, task.id);
+  writeFileSync(join(dir, 'resume', 'context.json'), 'Private user text, truncated');
+  await assert.rejects(runBrowser({ ...opts, resume: task.id }), /^Error: Invalid session manifest\.$/);
+  assert.equal(existsSync(join(dir, 'lock')), false);
+  assert.deepEqual(opts.calls, ['start', 'execute', 'pause']);
+});
+
+test('a paused browser preserves navigation feedback without logging arguments or replaying skipped steps', async (t) => {
+  const opts = options(t);
+  const inputs = [];
+  const driver = opts.driver;
+  opts.driver = (config) => {
+    const fallback = driver(config);
+    return {
+      async call(op, ctx) {
+        if (op !== 'execute' || ctx.plan[0].op === 'done') return fallback.call(op, ctx);
+        inputs.push(...ctx.plan.map((a) => a.args[0]));
+        return { status: 'ok', steps: ctx.plan.map((a) => a.op), frames: [screenshot(2)] };
+      },
+    };
+  };
+  const proposal = 'press Home || press ArrowDown || press End || type private';
+  const first = await runBrowser({ ...opts, rounds: 1, model: async () => ({ text: proposal }) });
+  assert.equal(first.status, 'paused');
+  const rows = readFileSync(join(opts.directory, first.id, 'events.jsonl'), 'utf8');
+  assert.doesNotMatch(rows, /ArrowDown|private/);
+  assert.match(rows, /navigation_limit/);
+  const second = await runBrowser({
+    ...opts,
+    resume: first.id,
+    model: async ({ text, history }) => {
+      assert.equal(history[0].reply, proposal);
+      assert.match(
+        text,
+        /Executed 2\/4 · press Home \|\| press ArrowDown\nSkipped · press End \|\| type \(step 4\)/,
+      );
+      return { text: 'done ok' };
+    },
+  });
+  assert.equal(second.status, 'done');
+  assert.deepEqual(inputs, ['Home', 'ArrowDown']);
+});

@@ -1,0 +1,11 @@
+{
+  "defaultProvider": "deepseek",
+  "deepseek": {
+    "model": "deepseek-flash",
+    "apiKey": ""
+  },
+  "openai": {
+    "model": "gpt-6.1-terra",
+    "apiKey": ""
+  }
+}

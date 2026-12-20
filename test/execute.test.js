@@ -1,0 +1,477 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from '../src/browser/dsl.js';
+import { execute } from '../src/browser/execute.js';
+import { frame } from '../src/browser/vision.js';
+import { image, robot } from './support.js';
+const a = image(),
+  other = image(255);
+const run = (io, s) => execute(io, parse(s, a), a);
+
+test('the editor receives only the draft and the executor performs the trailing wait', async () => {
+  const io = robot([a]);
+  const sent = [];
+  io.send = async (action) => sent.push(action);
+  const result = await run(
+    io,
+    'type\nThe first paragraph has \\|| symbols.\n\nSecond paragraph. || wait 500',
+  );
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.steps, ['type', 'wait']);
+  assert.deepEqual(sent, [
+    { op: 'type', args: ['The first paragraph has || symbols.\n\nSecond paragraph.'] },
+  ]);
+  assert.equal(io.now(), 500);
+  assert.equal(result.frames.length, 1);
+});
+
+test('checkpoints preserve chronological order without doubling last photo', async () => {
+  const io = robot([a]);
+  const { frames } = await run(io, 'click 5 5 || screenshot || hover 6 6 || screenshot');
+  assert.deepEqual(io.inputs, ['click', 'hover']);
+  assert.equal(frames.length, 2);
+  assert.ok(frames[0].id < frames[1].id);
+  const r = await run(
+    io,
+    'scroll 70 20 down 400 || screenshot || scroll 70 20 down 400 || screenshot || scroll 70 20 down 400',
+  );
+  assert.equal(r.frames.length, 3);
+});
+
+test('stale target or changed page never reaches input', async () => {
+  for (const io of [robot([image(0, [10, 10, 20, 20])]), robot([other]), robot([{ ...a, page: 2 }])]) {
+    const result = await run(io, 'click 18 18 || press Enter');
+    assert.equal(result.status, 'stale');
+    assert.deepEqual(io.inputs, []);
+    assert.equal(result.frames.length, 1);
+  }
+});
+
+test('stable frames pass at Feishu latencies and at the 500 ms boundary', async () => {
+  for (const ms of [254, 252, 264, 258, 263, 253, 500]) {
+    const io = robot([a], ms);
+    const result = await run(io, 'click 122 116');
+    assert.deepEqual(io.inputs, ['click']);
+    assert.equal(result.checks.length, 1);
+    assert.equal(result.checks[0].age, ms);
+    assert.equal(result.checks[0].limitMs, 500);
+  }
+});
+
+test('a slow frame gets one retry, with the original target and preparation time checked', async () => {
+  for (const changed of [false, true]) {
+    const io = robot([a, changed ? image(0, [10, 10, 20, 20]) : a], 260);
+    io.prepare = () => io.sleep(io.count === 1 ? 241 : 0);
+    const res = await run(io, 'click 18 18');
+    assert.deepEqual(
+      res.checks.map((c) => c.reason),
+      ['slow', changed ? 'target' : undefined],
+    );
+    assert.deepEqual(io.inputs, changed ? [] : ['click']);
+    assert.equal(res.status, changed ? 'stale' : 'ok');
+  }
+});
+
+test('a double timeout blocks the tail and keeps only the confirmed prefix', async () => {
+  for (const prefix of [false, true]) {
+    const io = robot([a]);
+    io.prepare = () => io.sleep(prefix && io.count === 1 ? 0 : 501);
+    const res = await run(io, (prefix ? 'click 20 20 || ' : '') + 'type hello || press Enter');
+    assert.equal(res.status, 'check_timeout');
+    assert.deepEqual(res.steps, prefix ? ['click'] : []);
+    assert.deepEqual(io.inputs, res.steps);
+    assert.deepEqual(
+      res.checks.slice(res.steps.length).map((c) => c.reason),
+      ['slow', 'slow'],
+    );
+    assert.equal(res.frames.length, 1);
+  }
+});
+
+test('both preflight frames are saved only after the input receipt, even with slow replay I/O', async () => {
+  const io = robot([a]);
+  io.prepare = () => io.sleep(io.count === 1 ? 501 : 260);
+  const saved = [];
+  io.replay = (frame) => {
+    saved.push([frame.id, io.events.at(-1)?.state]);
+    io.sleep(600);
+  };
+  const res = await run(io, 'click 122 116');
+  assert.deepEqual(saved, [
+    [1, 'sent'],
+    [2, 'sent'],
+  ]);
+  assert.deepEqual(
+    res.checks.map((c) => c.age),
+    [501, 260],
+  );
+  assert.deepEqual(io.inputs, ['click']);
+});
+
+test('blocked and interrupted steps retain their review images', async () => {
+  for (const mode of ['changed', 'interrupted', 'timeout']) {
+    const io = robot([mode === 'changed' ? other : a], mode === 'timeout' ? 501 : 0);
+    const saved = [];
+    io.replay = (frame) => saved.push(frame.id);
+    if (mode === 'interrupted') {
+      io.receipt = () => {
+        throw Error('popup');
+      };
+      await assert.rejects(run(io, 'click 22 33'), /popup/);
+    } else {
+      await run(io, 'click 22 33');
+      assert.deepEqual(io.inputs, []);
+    }
+    assert.deepEqual(saved, mode === 'timeout' ? [1, 2] : [1]);
+  }
+});
+
+test('focus paint permitted but interrupted typing is never replayed', async () => {
+  const io = robot([a, image(0, [10, 10, 30, 4]), image(0, [10, 10, 50, 4])]);
+  await run(io, 'click 10 10 || type hello || press Enter');
+  assert.deepEqual(io.inputs, ['click', 'type', 'press']);
+  const stopped = robot([a, other, other, other]);
+  const r = await run(stopped, 'click 10 10 || type hello || press Enter');
+  assert.equal(r.status, 'partial');
+  assert.deepEqual(stopped.inputs, ['click']);
+  assert.deepEqual(r.steps, ['click']);
+});
+
+test('failure leaves only a dispatch record for the uncertain action', async () => {
+  const io = robot([a]);
+  io.send = async ({ op }) => {
+    if (op === 'press') throw Error('closed');
+  };
+  await assert.rejects(run(io, 'click 10 10 || press Enter || click 20 20'), /closed/);
+  assert.deepEqual(
+    io.events.map((e) => e.state),
+    ['sending', 'sent', 'sending'],
+  );
+});
+
+test('visual timeout blocks tail, fixed wait cannot authorize a stale click', async () => {
+  const io = robot([a]);
+  assert.equal((await run(io, 'wait || click 1 2')).status, 'unchanged');
+  assert.equal(io.count, 29);
+  assert.deepEqual(io.inputs, []);
+  const io2 = robot([other]);
+  assert.equal((await run(io2, 'wait 500 || click 1 2')).status, 'stale');
+  assert.deepEqual(io2.inputs, []);
+});
+
+test('an unreviewed animated card still blocks browser inputs', async () => {
+  // A compact repaint touches four adjacent tiles, like the news page video.
+  const card = image(0, [62, 62, 36, 36]);
+  for (const command of ['click 240 180', 'scroll 80 80 down 320', 'press Enter']) {
+    const input = robot([card]);
+    const blocked = await run(input, command);
+    assert.equal(blocked.checks[0].reason, 'overlay');
+    assert.deepEqual(input.inputs, []);
+  }
+});
+
+test('a reviewed input still checks identity, global and distributed changes, and time', async () => {
+  const card = image(0, [62, 62, 36, 36]);
+  const spread = image(0, [62, 62, 36, 36]);
+  for (const y of [120, 160]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
+  for (const [current, reason, latency = 0] of [
+    [{ ...card, page: 'new' }, 'identity'],
+    [{ ...card, nav: 2 }, 'identity'],
+    [{ ...card, width: 319 }, 'identity'],
+    [other, 'global'],
+    [frame(spread), 'distributed'],
+    [card, 'slow', 501],
+  ]) {
+    const io = robot([current], latency);
+    io.reviewed = true;
+    const result = await execute(io, parse('scroll 80 80 down 320', a), { ...a, nav: 1 });
+    if (reason !== 'identity') assert.equal(result.checks[0].overlay, true);
+    assert.equal(result.checks[0].reason, reason);
+    assert.equal(result.status, latency ? 'check_timeout' : 'stale');
+    assert.deepEqual(io.inputs, []);
+  }
+});
+
+test('terminal decisions retain the full message without a new visual check', async () => {
+  const body = '1. **Title**\n\n2. Details\nclick 1 2';
+  for (const op of ['done', 'ask']) {
+    const io = robot([other]);
+    io.reviewed = true;
+    io.capture = () => assert.fail('Terminal replies must not request another screenshot');
+    io.prepare = () => assert.fail('Terminal replies must not prepare input');
+    const result = await run(io, op + '\n' + body);
+    assert.equal(result.status, op);
+    assert.equal(result.message, body);
+    assert.deepEqual(result.checks, []);
+    assert.deepEqual(result.frames, []);
+    assert.deepEqual(io.inputs, []);
+  }
+});
+
+test('every input can proceed once after review, even after a passive observation', async () => {
+  const card = image(0, [62, 62, 36, 36]);
+  for (const command of [
+    'click 240 180',
+    'doubleclick 240 180',
+    'rightclick 240 180',
+    'hover 240 180',
+    'drag 240 180 270 205',
+    'scroll 80 80 down 320',
+    'type Hello',
+    'press Enter',
+    'open https://example.org',
+    'back',
+  ]) {
+    const io = robot([card]);
+    io.reviewed = true;
+    const prefix = /^(open|back)/.test(command) ? '' : 'wait 50 || ';
+    const result = await run(io, prefix + command);
+    assert.equal(result.status, 'ok', command);
+    assert.equal(result.checks[0].reviewed, true, command);
+    assert.equal(result.checks[0].overlay, true, command);
+    assert.deepEqual(io.inputs, [command.split(' ')[0]]);
+  }
+  const io = robot([card]);
+  io.reviewed = true;
+  const result = await run(io, 'scroll 80 80 down 320 || hover 240 180');
+  assert.equal(result.status, 'partial');
+  assert.equal(result.checks[1].reason, 'overlay');
+  assert.deepEqual(io.inputs, ['scroll']);
+});
+
+test('a third navigation key stops the batch and returns a fresh image without checking the tail', async () => {
+  const card = image(0, [62, 62, 36, 36]);
+  const io = robot([a, card, other, other, other], 100);
+  io.send = async ({ args: [key] }) => io.inputs.push(key);
+  const result = await run(io, 'press ArrowLeft || press ArrowDown || press ArrowRight || click 200 150');
+  assert.equal(result.status, 'navigation_limit');
+  assert.deepEqual(io.inputs, ['ArrowLeft', 'ArrowDown']);
+  assert.deepEqual(result.steps, ['press', 'press']);
+  assert.deepEqual(
+    result.checks.map((c) => c.frame),
+    [1, 2],
+  );
+  assert.equal(result.checks[1].identityOnly, true);
+  assert.equal(result.frames.length, 1);
+  assert.equal(result.frames[0].data, other.data);
+  assert.deepEqual(
+    io.events.map((e) => e.state),
+    ['sending', 'sent', 'sending', 'sent'],
+  );
+});
+
+test('passive steps preserve arrow sequences and still report their observations', async () => {
+  const io = robot([a, other, other, a, a, a]);
+  const result = await run(io, 'press ArrowDown || wait 50 || screenshot || press ArrowRight');
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.steps, ['press', 'wait', 'screenshot', 'press']);
+  assert.deepEqual(
+    result.frames.map((f) => f.id),
+    [2, 6],
+  );
+  assert.deepEqual(io.inputs, ['press', 'press']);
+});
+
+test('passive steps neither consume nor reset the two-key limit', async () => {
+  const io = robot([a]);
+  const result = await run(
+    io,
+    'press Home || wait 10 || press End || screenshot || press PageDown || press Enter',
+  );
+  assert.equal(result.status, 'navigation_limit');
+  assert.deepEqual(result.steps, ['press', 'wait', 'press', 'screenshot']);
+  assert.deepEqual(io.inputs, ['press', 'press']);
+  assert.equal(result.frames.length, 1);
+  assert.equal(result.frames[0].id, io.count);
+});
+
+test('navigation keys share a limit and a different input starts a new sequence', async () => {
+  const io = robot([a]);
+  const result = await run(
+    io,
+    'press Home || press PageUp || click 42 32 || press ArrowLeft || press PageDown || press End',
+  );
+  assert.equal(result.status, 'navigation_limit');
+  assert.deepEqual(io.inputs, ['press', 'press', 'click', 'press', 'press']);
+  assert.deepEqual(
+    result.checks.map((c) => Boolean(c.identityOnly)),
+    [false, true, false, false, true],
+  );
+});
+
+test('the first navigation key still checks pixels, including after a click', async () => {
+  const card = image(0, [62, 62, 36, 36]);
+  const sequence = 'press ArrowLeft || press ArrowDown || press ArrowRight';
+  const first = robot([card]);
+  assert.equal((await run(first, sequence)).status, 'stale');
+  assert.deepEqual(first.inputs, []);
+  const afterClick = robot([a, card, card, card]);
+  const result = await run(afterClick, 'click 240 180 || ' + sequence);
+  assert.equal(result.checks[1].reason, 'overlay');
+  assert.deepEqual(afterClick.inputs, ['click']);
+});
+
+test('leaving a navigation sequence checks against the model image even if the redraw settled', async () => {
+  const card = image(0, [62, 62, 36, 36]);
+  for (const tail of [
+    'press Enter',
+    'press Space',
+    'press Escape',
+    'press Delete',
+    'press ControlOrMeta+A',
+    'type text',
+    'click 240 180',
+    'scroll 80 80 up 250',
+  ]) {
+    // Comparing with the last preflight would miss the card that appeared after the first key.
+    const io = robot([a, card, card, card, card]);
+    const result = await run(io, 'press ArrowLeft || press ArrowDown || ' + tail);
+    assert.equal(result.status, 'partial', tail);
+    assert.equal(result.checks[2]?.reason, 'overlay', tail);
+    assert.deepEqual(io.inputs, ['press', 'press']);
+  }
+});
+
+test('leaving navigation can submit when the original view still matches', async () => {
+  const io = robot([a]);
+  const result = await run(io, 'press ArrowDown || press End || press Enter');
+  assert.equal(result.status, 'ok');
+  assert.equal(result.checks[2].global, 0);
+  assert.equal(result.checks[2].identityOnly, undefined);
+  assert.deepEqual(io.inputs, ['press', 'press', 'press']);
+});
+
+test('later navigation keys stop on a page, navigation or viewport change', async () => {
+  const base = { ...a, page: 'original', nav: 1 };
+  const plan = parse('press ArrowLeft || press ArrowRight', base);
+  for (const change of [{ page: 'other' }, { nav: 2 }, { width: 319 }, { height: 239 }]) {
+    const next = { ...base, ...change };
+    const io = robot([base, next, next, next]);
+    const result = await execute(io, plan, base);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.checks[1].reason, 'identity');
+    assert.deepEqual(io.inputs, ['press']);
+  }
+  // The first preflight can establish navigation even when the anchor lacks it.
+  const navigated = { ...base, nav: 2 };
+  const io = robot([base, navigated, navigated, navigated]);
+  const result = await execute(io, plan, { ...base, nav: undefined });
+  assert.equal(result.checks[1].reason, 'identity');
+  assert.deepEqual(io.inputs, ['press']);
+});
+
+test('later navigation keys stop on a slow check or takeover', async () => {
+  const pair = 'press ArrowLeft || press ArrowRight';
+  const slow = robot([a]);
+  slow.prepare = () => slow.sleep(slow.count > 1 ? 501 : 0);
+  assert.equal((await run(slow, pair)).status, 'check_timeout');
+  assert.deepEqual(slow.inputs, ['press']);
+  const taken = robot([a]);
+  taken.prepare = () => {
+    if (taken.count > 1) throw Error('takeover');
+  };
+  await assert.rejects(run(taken, pair), /takeover/);
+  assert.deepEqual(taken.inputs, ['press']);
+});
+
+test('a small target update during the batch prevents the second click', async () => {
+  const io = robot([a, image(0, [100, 100, 16, 16])]);
+  const response = await run(io, 'click 25 25 || click 108 108');
+  assert.equal(response.status, 'partial');
+  assert.deepEqual(io.inputs, ['click']);
+});
+
+test('visual wait after a scroll is relative to the pre-scroll frame', async () => {
+  const io = robot([a, other, other, other]);
+  const response = await run(io, 'scroll 20 20 down 200 || wait || screenshot');
+  assert.equal(response.status, 'ok');
+  assert.equal(response.frames.length, 1);
+  assert.equal(io.count, 4);
+});
+
+test('only same-direction scrolls can continue after the content changed', async () => {
+  for (const [direction, expected] of [
+    ['down', 'ok'],
+    ['up', 'partial'],
+  ]) {
+    const io = robot([a, other, other, other, other, other, other, other]);
+    const result = await run(io, 'scroll 40 70 down 300 || screenshot || scroll 40 70 ' + direction + ' 200');
+    assert.equal(result.status, expected);
+    assert.deepEqual(io.inputs, direction === 'down' ? ['scroll', 'scroll'] : ['scroll']);
+  }
+});
+
+test('local animation or a learned hot pixel can receive a wheel event at the requested point', async () => {
+  const heat = new Uint8Array(a.w * a.h);
+  heat[60 * a.w + 60] = 100;
+  for (const [base, current] of [
+    [a, image(0, [44, 44, 32, 32])],
+    [
+      { ...a, heat },
+      { ...a, heat },
+    ],
+  ]) {
+    const io = robot([current]),
+      sent = [];
+    io.send = async (action) => sent.push(action);
+    const result = await execute(io, parse('scroll 60 60 down 420', base), base);
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(sent, [{ op: 'scroll', args: [60, 60, 'down', 420] }]);
+    assert.deepEqual(result.pointer, [60, 60]);
+    assert.deepEqual(result.frames.at(-1).pointer, [60, 60]);
+    assert.equal(result.frames.at(-1).data, current.data);
+    const click = robot([current]);
+    assert.equal((await execute(click, parse('click 60 60', base), base)).checks[0].reason, 'target');
+    assert.deepEqual(click.inputs, []);
+  }
+});
+
+test('wheel gestures cannot bypass identity, overlay, global, distributed or timing checks', async () => {
+  // Sixteen small changes below 4% total must not use the stable-target
+  // exception when there was no local target check for the wheel gesture.
+  const spread = image();
+  for (const y of [0, 40]) spread.data.fill(255, 4 * y * 320, 4 * (y + 2) * 320);
+  for (const [current, reason, latency = 0] of [
+    [{ ...a, page: 'new' }, 'identity'],
+    [{ ...a, nav: 2 }, 'identity'],
+    [{ ...a, width: 319 }, 'identity'],
+    [image(0, [62, 62, 36, 36]), 'overlay'],
+    [image(0, [0, 0, 320, 22]), 'global'],
+    [frame(spread), 'distributed'],
+    [a, 'slow', 501],
+  ]) {
+    const io = robot([current], latency);
+    const result = await execute(io, parse('scroll 80 80 up 240', a), { ...a, nav: 1 });
+    assert.equal(result.checks[0].reason, reason);
+    assert.equal(result.status, latency ? 'check_timeout' : 'stale');
+    assert.deepEqual(io.inputs, []);
+  }
+});
+
+test('mixed batches exclude only wheel points, both at the first input and later', async () => {
+  const animated = image(0, [44, 44, 32, 32]);
+  for (const op of [
+    'click 60 60',
+    'hover 60 60',
+    'doubleclick 60 60',
+    'rightclick 60 60',
+    'drag 60 60 240 180',
+    'drag 240 180 60 60',
+  ]) {
+    const io = robot([animated]);
+    const result = await run(io, 'scroll 60 60 down 420 || ' + op);
+    assert.equal(result.checks[0].reason, 'target');
+    assert.deepEqual(io.inputs, []);
+  }
+  for (const plan of ['click 240 180 || scroll 60 60 down 420', 'scroll 60 60 down 420 || click 240 180']) {
+    const io = robot([animated]);
+    assert.equal((await run(io, plan)).status, 'ok');
+    assert.deepEqual(
+      io.inputs,
+      parse(plan, a).map((action) => action.op),
+    );
+  }
+  const io = robot([a, animated]);
+  assert.equal((await run(io, 'scroll 60 60 down 420 || click 60 60')).status, 'partial');
+  assert.deepEqual(io.inputs, ['scroll']);
+});

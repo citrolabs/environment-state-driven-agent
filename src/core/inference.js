@@ -1,0 +1,50 @@
+// The watcher and model share a deadline, but have independent stop signals.
+// A settled model drains the watcher first. A changed page revokes the model
+// immediately, even if its transport delivers a late response after abort.
+export async function infer(model, args, watch) {
+  const cancel = new AbortController();
+  const ended = new AbortController();
+  const signal = AbortSignal.any([args.signal, cancel.signal]);
+  const start = performance.now();
+  const duration = () => Math.round(performance.now() - start);
+  // The worker may spend another few captures preparing a replacement.
+  // Revoke the model as soon as the first notification arrives.
+  let cancelledAt;
+  const invalidate = () => {
+    cancelledAt ??= duration();
+    cancel.abort();
+  };
+  // The model can finish while the watcher is draining. Retain its counters
+  // even if the reply is discarded, without waiting for a cancelled call.
+  let usage;
+  const pending = (async () => {
+    try {
+      const reply = await model({ ...args, signal });
+      usage = reply.usage;
+      return { reply, ms: duration(), usage };
+    } catch (error) {
+      usage = error?.usage;
+      return { error, ms: duration(), usage };
+    } finally {
+      ended.abort();
+    }
+  })();
+  if (watch) {
+    // Avoid launching a browser worker for an immediate, scripted reply.
+    await Promise.resolve();
+    if (!ended.signal.aborted) {
+      try {
+        const event = await watch(ended.signal, invalidate);
+        if (event.status !== 'quiet' || cancel.signal.aborted) {
+          invalidate();
+          // A prior invalidation is final, even if a watcher then reports quiet.
+          return { event: event.status === 'quiet' ? { status: 'stale' } : event, ms: cancelledAt, usage };
+        }
+      } catch (error) {
+        cancel.abort();
+        return { watchError: error, usage };
+      }
+    }
+  }
+  return pending;
+}

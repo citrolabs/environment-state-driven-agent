@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public issue. Remove all keys, personal paths, real URLs, screenshots, replays and session files.
+        Report suspected vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: Give a minimal example using a scripted model or a synthetic page.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+      description: Where relevant, distinguish proposed steps from inputs actually sent.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Runtime and revision
+      description: Include the ESDA revision, OS, Node.js version, environment adapter and model name, if relevant.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed credentials and private data from this report.
+          required: true

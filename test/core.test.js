@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runAgent, InvalidPlan } from '../src/core/loop.js';
+
+function counter() {
+  let count = 0;
+  const read = () => ({ text: String(count) });
+  return {
+    instructions: 'Increment the counter or report its value.',
+    observe: async () => read(),
+    parse(text) {
+      if (!['increment', 'report'].includes(text)) throw new InvalidPlan('Use increment or report.');
+      return [{ op: text }];
+    },
+    async execute(plan) {
+      if (plan[0].op === 'report') return { status: 'done', message: String(count), steps: [] };
+      count++;
+      return { status: 'ok', steps: ['increment'], observation: read() };
+    },
+  };
+}
+const goal = 'Report the counter after one increment.';
+
+test('a non-browser environment runs without pixels and repairs errors before dispatch', async () => {
+  const seen = [];
+  const result = await runAgent({
+    goal,
+    environment: counter(),
+    model: async (input) => {
+      seen.push(input);
+      return { text: ['invalid', 'increment', 'report'][seen.length - 1] };
+    },
+  });
+  assert.equal(result.message, '1');
+  assert.equal(result.inputs, 1);
+  assert.equal(seen[1].history.length, 0);
+  assert.match(seen[1].text, /increment or report/);
+  assert.equal(seen[2].history[0].reply, 'increment');
+  assert.equal(seen[2].text, '1');
+  assert.equal(seen[2].instructions, seen[0].instructions);
+});
+
+test('a cancelled proposal cannot enter history or consume a pending receipt', async () => {
+  const env = counter();
+  let calls = 0;
+  env.watch = async ({ invalidate }) => {
+    invalidate();
+    return { status: 'stale', observation: { text: 'changed' } };
+  };
+  const result = await runAgent({
+    goal,
+    environment: env,
+    initial: { notice: 'Previous step ran.' },
+    model: async (input) => {
+      if (++calls === 1) {
+        await new Promise((resolve) => input.signal.addEventListener('abort', resolve, { once: true }));
+        return { text: 'increment' };
+      }
+      assert.deepEqual(input.history, []);
+      assert.match(input.text, /Previous step ran\./);
+      assert.match(input.text, /changed/);
+      assert.doesNotMatch(input.text, /cancel/i);
+      return { text: 'report' };
+    },
+  });
+  assert.equal(result.message, '0');
+  assert.equal(result.requests, 2);
+});
+
+test('accepted turns evict images in batches, preserving all text', async () => {
+  const env = counter();
+  const picture = (n) => ({ text: String(n), frames: [{ id: n }] });
+  env.observe = async () => picture(1);
+  let turn = 1;
+  env.execute = async () => ({ status: 'ok', steps: ['increment'], observation: picture(++turn) });
+  const result = await runAgent({
+    goal,
+    rounds: 41,
+    environment: env,
+    model: async ({ history }) => {
+      const first = turn > 40 ? 31 : turn > 25 ? 16 : 1;
+      assert.equal(history.length, turn - 1);
+      assert.deepEqual(
+        history.flatMap((t) => t.frames.map((f) => f.id)),
+        Array.from({ length: turn - first }, (_, i) => i + first),
+      );
+      assert.ok(history.every((t, i) => t.text === String(i + 1) && t.reply === 'increment'));
+      return { text: 'increment' };
+    },
+  });
+  assert.equal(result.status, 'paused');
+  assert.equal(result.inputs, 41);
+});
+
+test('a partial model reply is rejected even when the visible prefix parses', async () => {
+  const env = counter();
+  let calls = 0;
+  const result = await runAgent({
+    environment: env,
+    goal,
+    model: async ({ history, text }) => {
+      if (!calls++) return { text: 'increment', truncated: true };
+      assert.deepEqual(history, []);
+      assert.match(text, /truncated/);
+      return { text: 'report' };
+    },
+  });
+  assert.equal(result.message, '0');
+  assert.equal(result.inputs, 0);
+});
+
+test('request, dispatch and time limits are cumulative, including the last permitted turn', async () => {
+  const result = await runAgent({ goal, environment: counter(), model: async () => ({ text: 'increment' }) });
+  assert.equal(result.requests, 500);
+  assert.equal(result.inputs, 500);
+  for (const initial of [{ elapsed: 1_800_000 }, { requests: 500 }]) {
+    const stopped = await runAgent({
+      goal,
+      environment: counter(),
+      initial,
+      model: async () => assert.fail(),
+    });
+    assert.equal(stopped.status, 'paused');
+  }
+  const last = await runAgent({
+    goal,
+    environment: counter(),
+    initial: { inputs: 1249, requests: 498 },
+    model: async () => ({ text: 'increment' }),
+  });
+  assert.equal(last.inputs, 1250);
+  assert.equal(last.requests, 500);
+  assert.match(last.message, /Input limit/);
+});
+
+test('syntax corrections fall back to one step, then stop after four bad replies', async () => {
+  let calls = 0;
+  const result = await runAgent({
+    goal,
+    environment: counter(),
+    model: async ({ text, history }) => {
+      assert.deepEqual(history, []);
+      if (calls >= 2) assert.match(text, /exactly one action/);
+      calls++;
+      return { text: 'invalid' };
+    },
+  });
+  assert.equal(result.status, 'paused');
+  assert.equal(calls, 4);
+  assert.equal(result.inputs, 0);
+});

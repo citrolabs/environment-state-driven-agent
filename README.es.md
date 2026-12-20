@@ -1,0 +1,241 @@
+<h1 align="center">Agente guiado por el estado del entorno</h1>
+
+<p align="center">
+  <strong>¿Y si el propio entorno pudiera desencadenar la siguiente decisión?</strong>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <strong>Español</strong> ·
+  <a href="README.fr.md">Français</a>
+</p>
+
+<p align="center">
+  <a href="#inicio-rápido">Inicio rápido</a> ·
+  <a href="docs/architecture.md">Arquitectura</a> ·
+  <a href="docs/actions.md">Acciones</a> ·
+  <a href="docs/adapters.md">Adaptadores</a>
+</p>
+
+**ESDA es un marco de desarrollo de propósito general para crear agentes que reaccionan a los cambios de su entorno.** El navegador es nuestro primer ejemplo.
+
+En un agente típico, un mensaje del usuario o el resultado de una herramienta inicia la siguiente llamada al modelo. Con ESDA, el agente sigue observando el entorno mientras el modelo prepara su respuesta. **Un cambio de estado puede desencadenar una nueva decisión incluso antes de que llegue esa respuesta.**
+
+> **El usuario fija el objetivo. El entorno desencadena la decisión. El modelo elige una acción y las herramientas la ejecutan.**
+
+```text
+     … [1] [2] [3] …
+   Observar el estado    ━━━━ Cambia el estado ━━━━━▶    El modelo decide
+            ▲                                                    ┃
+            ┃                                                    ┃
+            ┃                                                    ▼
+   Estado actualizado    ◀━━━━━━━━ Resultado ━━━━━━━━ Actúan las herramientas
+```
+
+La función `runAgent` conecta un modelo y un [adaptador de entorno](docs/adapters.md#add-an-environment) en el [bucle principal](src/core/loop.js). El adaptador define qué puede observar el agente, qué cambios requieren una nueva decisión y cómo validar y ejecutar las acciones. Las observaciones pueden incluir texto, imágenes o ambos. En la [demostración sin conexión](examples/offline.js), otro camión ocupa el muelle que el modelo está considerando. Ese cambio basta para iniciar una nueva decisión. Solo se envía una orden.
+
+## El navegador como primer ejemplo
+
+La función `runBrowser` usa ese mismo bucle para controlar el navegador a partir de capturas de pantalla. Imagina que la página te redirige a otra mientras el modelo decide dónde hacer clic. ESDA cancela la solicitud en curso y envía una captura nueva con el mismo objetivo e historial de conversación. [El modelo puede tomar la siguiente decisión sin esperar la respuesta anterior.](docs/architecture.md#watching-during-inference)
+
+Una redirección puede interrumpir la inferencia. Si solo cambia el aspecto de la misma página, el navegador comprueba el objetivo justo antes de actuar.
+
+Los resultados de las herramientas siguen siendo importantes. Tras cada lote de acciones, el modelo comprueba qué pasos se ejecutaron y cómo quedó la pantalla. Con esa información decide si debe continuar o terminar.
+
+Para generar [datos de entrenamiento para modelos que procesan interfaces gráficas en tiempo real](#qué-ocurre-entre-dos-capturas-de-pantalla), puedes desplegar ESDA en tu infraestructura y crear un sistema de grabación local que sincronice los fotogramas con los eventos del teclado y del ratón.
+
+> [!NOTE]
+> **ESDA sigue en fase experimental.** En tareas largas, conserva el texto de la conversación pero retira las capturas más antiguas del contexto del modelo. El agente puede pasar por alto datos que solo aparecían en esas imágenes, como un precio que vio varias páginas atrás. Ante tareas que exigen un razonamiento complejo, puede insistir en acciones ineficaces o llegar a conclusiones erróneas.
+>
+> Antes de usar ESDA en un entorno comercial de producción, debemos mejorar su capacidad para retener información y recuperarse de los errores. También debemos comprobar su fiabilidad y seguridad en condiciones reales.
+
+## Inicio rápido
+
+### 1. Instala las dependencias
+
+Instala [Node.js](https://nodejs.org/) 22.18 o posterior. Abre una terminal en la carpeta del proyecto que contiene `package.json` y ejecuta el siguiente comando.
+
+```sh
+npm ci --ignore-scripts
+```
+
+Ejecuta `npm run demo` con un modelo simulado. Verás cómo se cancela la solicitud para el muelle A y se asigna el camión al muelle B. No necesitas navegador, clave de API ni conexión a internet.
+
+### 2. Configura el navegador y elige un modelo
+
+Para probar el ejemplo del navegador, instala [ego lite](https://github.com/citrolabs/ego-lite), termina la configuración del navegador y comprueba que `ego-browser skill` muestre la guía.
+
+Consulta los [requisitos de cada plataforma y la configuración de Windows](docs/platforms.md) para el núcleo y el adaptador del navegador.
+
+Crea una copia privada de [config.example.json](config.example.json). Si ya tienes un archivo `config.local.json`, edítalo directamente.
+
+```sh
+(umask 077 && cp -n config.example.json config.local.json)
+```
+
+Abre **`config.local.json`** en un editor de texto. Elige un proveedor y pega su clave de API entre las comillas vacías del campo `apiKey` correspondiente. Deja el otro campo en blanco.
+
+```json
+{
+  "defaultProvider": "deepseek",
+  "deepseek": {
+    "model": "deepseek-flash",
+    "apiKey": ""
+  },
+  "openai": {
+    "model": "gpt-6.1-terra",
+    "apiKey": ""
+  }
+}
+```
+
+- Para **DeepSeek**, deja `defaultProvider` en `"deepseek"` y rellena `deepseek.apiKey`. El modelo predeterminado es `deepseek-flash`.
+- Para **OpenAI**, cambia `defaultProvider` a `"openai"` y rellena `openai.apiKey`. El modelo predeterminado es `gpt-6.1-terra`.
+
+Guarda el archivo. Ambos adaptadores solicitan que se desactive el modo de razonamiento. Git ignora este archivo local, que contiene las claves en texto plano. Mantén el archivo de ejemplo libre de credenciales.
+
+### 3. Ejecuta tu primera tarea en el navegador
+
+Comprueba primero la instalación local. Si ya hay una clave para el proveedor seleccionado, se comprueba su formato. El diagnóstico no abre el navegador ni llama al proveedor. También puedes introducir la clave de forma oculta al iniciar la tarea.
+
+```sh
+npm start -- doctor
+```
+
+Los siguientes ejemplos permiten hasta 20 solicitudes al modelo por ejecución, incluidos los reintentos y las cancelaciones. Una solicitud puede generar varias acciones. La ejecución termina al completar la tarea.
+
+Este comando usa el proveedor que acabas de configurar. El proveedor recibirá la tarea y las capturas de la página de prueba.
+
+```sh
+npm start -- --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
+```
+
+La terminal muestra el modelo, el identificador de sesión y los tiempos de cada turno. ego lite abre [example.com](https://example.com/). Si la tarea termina correctamente, verás **Example Domain** y el tiempo total en la terminal. La pestaña se cerrará automáticamente.
+
+Para elegir un proveedor solo para esta ejecución, usa el comando que corresponde a tu clave. Se conservará la configuración predeterminada.
+
+**DeepSeek**
+
+```sh
+npm start -- --provider deepseek --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
+```
+
+**OpenAI**
+
+```sh
+npm start -- --provider openai --rounds 20 --url https://example.com "Devuelve solo el encabezado principal tal como aparece en la página."
+```
+
+Para ejecutar tu propia tarea, sustituye el texto entre comillas y cambia u omite `--url https://example.com`.
+
+## Una decisión, varias acciones
+
+OpenAI y DeepSeek pueden expresar una búsqueda en una sola línea del [lenguaje de acciones](docs/actions.md). [ego lite](https://github.com/citrolabs/ego-lite) comprueba cada paso y lo ejecuta en orden. Agrupar estas tres acciones ahorra dos llamadas al modelo.
+
+```text
+click 420 96 || type teclado mecánico || press Enter
+```
+
+Si el clic abre otra pestaña, se omiten los pasos restantes. El modelo recibe una captura nueva y un informe de ejecución. La referencia `step 2` indica dónde encontrar el texto original en la propuesta anterior.
+
+```text
+Executed 1/3 · click 420 96
+Skipped · type (step 2) || press Enter
+```
+
+El modelo puede reevaluar la situación sin repetir el clic. Devuelve `done` con una respuesta para terminar o `ask` para ceder el control a una persona. ESDA permite dos pulsaciones consecutivas de [teclas de navegación](docs/actions.md#navigation-keys). Antes de la tercera, el modelo debe observar de nuevo la pantalla y tomar otra decisión.
+
+- **Identidad de la página.** Una navegación, un cambio de pestaña o un cambio en el área visible pueden invalidar una decisión en curso. Los turnos cancelados quedan fuera de la conversación.
+- **Movimiento.** ESDA compara fotogramas localmente para detectar movimientos recurrentes, como los de un vídeo. Antes de enviar una acción, el controlador comprueba la página activa y los píxeles alrededor del punto de clic.
+- **Coordenadas.** Cada imagen enviada al modelo incluye un cursor rosa y sus coordenadas como referencia. ESDA ajusta el tamaño de una copia y convierte las coordenadas elegidas por el modelo a las del área visible original.
+- **Historial.** Se conserva el texto de los turnos aceptados. Al llegar a 25 turnos aceptados, se retiran las imágenes de los 15 más antiguos. La siguiente solicitud incluye los últimos 10 grupos de imágenes y la observación actual.
+
+Consulta la [guía de acciones](docs/actions.md) para desplazarte, arrastrar, introducir texto o tomar capturas intermedias. El controlador de [Chrome](src/environments/chrome/README.md) está previsto para una versión futura.
+
+## ¿Qué ocurre entre dos capturas de pantalla?
+
+En ambas capturas aparece el botón **Guardar**. Durante unos pocos fotogramas intermedios, la etiqueta cambia a **Guardado**. Ese breve mensaje indica que el primer clic funcionó.
+
+Tu propio sistema de grabación podría conservar todos los fotogramas antes de seleccionar los más relevantes. Una [línea de tiempo común](docs/architecture.md#from-keyframes-to-streaming-observations) mostraría qué propuso el modelo, qué acciones recibió el navegador y cómo cambió la pantalla. Un **modelo de interfaz gráfica que procesa imágenes en flujo continuo** podría aprender de estas secuencias cuándo actuar, cuándo esperar y cómo comprobar el efecto de una acción.
+
+La opción integrada `--replay` guarda una selección de capturas, respuestas, comprobaciones y tiempos para depurar la ejecución. La grabación de la secuencia completa y la exportación de datos de entrenamiento requieren una implementación propia.
+
+## Configuración avanzada
+
+| Proveedor | Modelo predeterminado                                                          | Variable de entorno | Ajuste de razonamiento                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DeepSeek  | `deepseek-flash`                                                               | `DEEPSEEK_API_KEY`  | [`thinking.type = "disabled"`](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)                                                             |
+| OpenAI    | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | `OPENAI_API_KEY`    | [`reasoning.effort = "none"` en Responses y `reasoning_effort = "none"` en Chat Completions](https://developers.openai.com/api/docs/guides/reasoning) |
+
+- La interfaz de línea de comandos (CLI) lee `config.local.json` del directorio de instalación de ESDA. Usa `--config PATH` para elegir otro archivo.
+- La variable de entorno del proveedor elegido tiene prioridad sobre la clave local. Si no has definido ninguna de las dos, la CLI te pedirá la clave sin mostrarla mientras la escribes.
+- Para cambiar de modelo, edita el campo `model` del proveedor o usa `--model ID` para una sola ejecución. Elige un modelo de visión que admita la configuración indicada en la tabla. Si el servicio la rechaza, ESDA no volverá a intentarlo con el razonamiento activado.
+- OpenAI usa Responses de forma predeterminada. Para usar Chat Completions, añade `--api chat`. Si indicas un servidor con `--provider openai --api chat --base-url https://your-host.example/v1`, recibirá la clave de API, la tarea y las capturas. Usa solo servidores de confianza.
+
+## Pausar, reanudar y revisar la ejecución
+
+```sh
+npm start -- --keep --replay --rounds 20 "Busca el encabezado principal de example.com."
+npm start -- --resume SESSION_ID --keep --replay "He completado el paso manual."
+```
+
+Usa el segundo comando solo si la tarea está en pausa. Sustituye `SESSION_ID` por el identificador de sesión y conserva el mismo proveedor, servidor y modelo. Al reanudar, devuelves el control al agente. Si se interrumpió el envío de una acción, comprueba la página antes de usar `--verified`.
+
+| Opción             | Efecto                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `--keep`           | Mantiene abierta la pestaña de resultados al terminar con éxito                                                           |
+| `--replay`         | Guarda en HTML una cronología local con las imágenes enviadas al modelo, sus propuestas, las comprobaciones y los tiempos |
+| `--single`         | Limita cada turno a una sola acción                                                                                       |
+| `--rounds N`       | Reduce el número de solicitudes de esta ejecución dentro del límite acumulado                                             |
+| `--inline-images`  | Incluye las imágenes en la propia solicitud a DeepSeek sin subir archivos temporales                                      |
+| `--directory PATH` | Cambia el directorio de las sesiones, que por defecto es `~/.esda`                                                        |
+| `--help`           | Muestra todas las opciones, incluidos los controles de movimiento y de observación durante la inferencia                  |
+
+Cada tarea permite **500 solicitudes al modelo, 1250 entradas y 30 minutos de ejecución activa** en total, aunque la reanudes varias veces. Los reintentos y las cancelaciones cuentan. Una pausa devuelve el código de salida 2. La CLI muestra el tiempo transcurrido y el consumo de tokens. Cuando dispone de los datos necesarios, también muestra la tasa de aciertos de caché y el coste estimado de DeepSeek Flash.
+
+## SDK de JavaScript
+
+El paquete exporta módulos ES y declaraciones de tipos para TypeScript. Puedes ejecutar este ejemplo desde el repositorio. Crea un adaptador de modelo para cada tarea. El SDK recibe sus opciones directamente e ignora la configuración de la CLI.
+
+```js
+import { openai, runBrowser } from 'environment-state-driven-agent';
+
+const result = await runBrowser({
+  goal: 'Lee el encabezado de la página y devuélvelo.',
+  url: 'https://example.com',
+  model: openai({ apiKey: process.env.OPENAI_API_KEY }),
+  rounds: 20,
+});
+
+console.log(result.status, result.message);
+```
+
+Puedes cambiar el modelo por `deepseek({ apiKey: process.env.DEEPSEEK_API_KEY })` o pasar tu propio entorno a [`runAgent`](docs/adapters.md). El [punto de entrada del núcleo](src/core/loop.js) funciona sin cargar las bibliotecas de procesamiento de imágenes.
+
+## Datos y seguridad
+
+El proveedor elegido recibe las capturas, las propuestas aceptadas, el texto del usuario y los resultados de ejecución. OpenAI recibe imágenes WebP integradas en la solicitud. Por defecto, el adaptador de DeepSeek sube cada imagen distinta una vez por ejecución, solicita que caduque al cabo de una hora e intenta eliminarla al terminar. El adaptador nunca envía la clave del modelo al proceso que controla el navegador.
+
+Los datos locales de recuperación se guardan en texto plano y se eliminan al terminar con éxito. Las grabaciones de `--replay` son opcionales, se conservan después de la tarea y pueden contener texto sensible, capturas y respuestas rechazadas. Mantenlas en privado. Lee las [notas de seguridad](SECURITY.md) antes de usar cuentas reales.
+
+## Demostración sin conexión y desarrollo
+
+La [demostración sin conexión](examples/offline.js) termina con `3 requests · 1 input`. La primera solicitud se cancela, la segunda asigna el camión al muelle B y la tercera confirma el resultado.
+
+```sh
+npm run demo
+```
+
+```sh
+npm run check
+npm run test:ego
+```
+
+El primer comando comprueba el formato, el análisis estático, los tipos públicos, las pruebas sin conexión y la demostración. El segundo es opcional y controla un navegador local real en una página de prueba de la propia máquina mediante reglas visuales deterministas. Requiere ego lite y funciona sin clave de API.
+
+[Hoja de ruta](docs/roadmap.md) · [Plan de evaluación](docs/benchmarks.md) · [Historial de cambios](CHANGELOG.md)
+
+[Cómo contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Licencia MIT](LICENSE)

@@ -1,0 +1,58 @@
+# Adapter guide
+
+[Home](../README.md) · [Architecture](architecture.md) · [Public types](../src/index.d.ts)
+
+The loop accepts two collaborators. A model proposes text. An environment owns the observation and decides which proposals are valid. Neither receives a reference to the other.
+
+## Add a model
+
+A model is an async function. The runtime passes the same instructions on each turn, the original goal, accepted history, current text and frames, a cancellation signal and a timing record. Only the latest observation can authorize a new action.
+
+```js
+import { setTimeout as delay } from 'node:timers/promises';
+
+const model = async ({ text, signal }) => {
+  const state = JSON.parse(text);
+  if (state.assigned) return { text: 'done' };
+  const [bay] = state.free;
+  await delay(500, undefined, { signal });
+  return { text: 'dispatch ' + bay };
+};
+```
+
+See [the runnable example](../examples/offline.js) for the matching environment. An observation such as `{"free":["A","B"]}` lets the model choose A. If another truck takes A while the model is deciding, the watcher calls `invalidate()` and returns `{"free":["B"]}`. The next decision uses that observation and the same goal.
+
+- Return `{ text, truncated?, usage? }`. Count each token once. If usage is unavailable, omit it. Mark partial outputs as truncated even when the visible prefix looks valid.
+- Respect the signal and never retry an action yourself. Throw an error with `retry: true` for a transient transport failure. Only include public, fixed error messages.
+- Provide a stable `route` identifier without keys for resumable tasks. A provider or endpoint switch must not silently forward previous screenshots to a new destination.
+- A model can implement `prefetch(frame, signal)` and `close()`. Scope caches to one invocation. Release any remote files on close. Use a fresh adapter instance for a new run.
+- [OpenAI](../src/models/openai.js) normalizes Responses or Chat Completions. [DeepSeek](../src/models/deepseek.js) adds its chat fields and optional file store. Their shared encoder budgets images by turn.
+
+## Add an environment
+
+Implement the [Environment interface](../src/index.d.ts) and pass it to `runAgent`. The core does not import image codecs, browser SDKs or transport code.
+
+| Method                                | Contract                                                                                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observe(context)`                    | Return current text, images or both. Additional fields stay local to the environment                                                                        |
+| `parse(text, observation, options)`   | Validate the full proposal synchronously. Throw `InvalidPlan` with a safe correction on failure                                                             |
+| `execute(plan, observation, context)` | Recheck the state, dispatch in order and return a receipt. `steps` lists the completed prefix                                                               |
+| `isInput(action)`                     | Optional classification for the input budget. By default every action counts                                                                                |
+| `plannedInputs(plan)`                 | Optional upper bound on inputs that can actually run. Use it when a deterministic rule cuts a batch short. Actual charges still follow the receipt          |
+| `watch(context)`                      | Optional. Call `invalidate()` as soon as the proposal is obsolete. Return a replacement observation or let the core observe again. Stop when `ended` aborts |
+| `pause(context)`                      | Optional handoff to a person                                                                                                                                |
+| `finish(context)`                     | Optional cleanup. Return a new observation if state changed before finalization                                                                             |
+
+Return `{ status: 'done', message, steps: [] }` when the task has actually finished. Return `ask` or `blocked` with a message to pause. Other receipts carry a new observation and optional feedback. A proposal without an execution receipt is never proof of delivery.
+
+## Add a browser driver
+
+Reuse `browserEnvironment(driver)` to retain the [action protocol](actions.md), WebP preprocessing, coordinate mapping and feedback. A driver implements `call(operation, context)` and optionally `watch(context)`. The browser layer uses viewport PNGs. Only the marked WebP copy goes to the model.
+
+1. Bind a fresh task space on `start`. On `resume`, verify the saved binding and current ownership. Never silently claim an unrelated tab.
+2. Provide a fresh viewport observation for `observe`. Use monotonic frame IDs and stable page identity. Return the ordered native frames, including explicit checkpoints.
+3. On `execute`, enforce preflight checks before input. The [shared executor](../src/browser/execute.js) works with capture, clock, receipt and dispatch callbacks. Return the committed prefix even if the next action cannot run.
+4. Append an intent before each input and an acknowledgement after it. The [ego lite worker](../src/environments/ego/worker.js) records these separately so a crash cannot silently replay an uncertain input.
+5. On `pause`, hand control back. On `finish`, release only tabs created by the task and respect the keep option.
+
+In a source checkout, run the contract tests in `test/browser.test.js` and `test/tab-worker.test.js`. For custom drivers with their own persistence format, use `runAgent` directly. The bundled `runBrowser` session store expects a creation event and the receipt journal format demonstrated by the default driver.

@@ -1,0 +1,25 @@
+name: Feature request
+description: Propose one observable improvement to the core, an adapter or the developer experience.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Exclude credentials, session files, private screenshots and personal data.
+  - type: textarea
+    id: scenario
+    attributes:
+      label: What are you trying to do?
+      description: Tell us what changes in the environment and how the agent should respond.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How would we verify the improvement?
+      description: Describe an observable outcome or an offline test.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Trade-offs and alternatives
+      description: Consider privacy, input safety, latency and compatibility.

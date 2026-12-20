@@ -1,0 +1,91 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f5f1;
+  color: #172f32;
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 1040px;
+  margin: auto;
+  padding: 5vw 4vw;
+}
+small {
+  letter-spacing: 0.16em;
+  font-weight: 700;
+  color: #196450;
+}
+h1 {
+  letter-spacing: -0.04em;
+  font-size: clamp(21px, 4vw, 36px);
+  margin: 0.4rem 0;
+}
+p {
+  margin: 0.5rem 0 1rem;
+}
+article {
+  background: white;
+  border: 1px solid #d6deda;
+  border-radius: 16px;
+  margin: 2rem 0;
+  overflow: hidden;
+}
+article:target {
+  border-color: #187459;
+}
+header,
+.time {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+header,
+.detail {
+  padding: 1rem 1.5rem;
+}
+header span {
+  margin-left: auto;
+}
+header span,
+.time {
+  font-size: 0.85rem;
+  color: #496460;
+  font-variant-numeric: tabular-nums;
+}
+strong {
+  font-size: 0.85rem;
+  border-radius: 12px;
+  background: #e2f6eb;
+  padding: 0.2rem 0.65rem;
+}
+a {
+  color: #016a53;
+  text-decoration: none;
+}
+.shots {
+  background: #e8ede9;
+}
+img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+pre {
+  padding: 1rem;
+  background: #123330;
+  color: #dcf5e9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  font:
+    14px/1.6 ui-monospace,
+    monospace;
+}
+summary {
+  cursor: pointer;
+}
