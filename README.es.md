@@ -20,7 +20,7 @@
   <a href="docs/adapters.md">Adaptadores</a>
 </p>
 
-En un agente que funciona mediante llamadas a herramientas, una instrucción del usuario, el resultado de una herramienta o un evento predefinido suele desencadenar una llamada al modelo. El propio agente decide cuándo observar el entorno, por ejemplo, al solicitar una captura de pantalla.
+En una arquitectura de agentes basada en el uso de herramientas, una instrucción del usuario, el resultado de una herramienta o un evento predefinido suele desencadenar la inferencia del modelo. Por lo general, el propio agente inicia la observación del entorno, por ejemplo, al invocar una herramienta para capturar la pantalla.
 
 El [adaptador de entorno](docs/adapters.md#add-an-environment) de ESDA sigue la evolución del entorno y envía al agente las actualizaciones pertinentes sin esperar a que las solicite. Un cambio por sí solo puede desencadenar la siguiente decisión.
 
