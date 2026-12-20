@@ -20,13 +20,11 @@
   <a href="docs/adapters.md">Adapters</a>
 </p>
 
-Most agents make decisions in response to user instructions, tool results, or predefined events. Meanwhile, the world they operate in keeps changing.
+In a typical agent loop, a user instruction, a tool result, or a predefined event triggers a model call. The world keeps changing between those triggers. A change can come and go before the agent gets its next update.
 
-**Every input can be understood as a change in the state of the environment.** This is the idea behind ESDA.
+**Every input can be understood as a change in the state of the environment.** Our goal is to move from discrete events to a continuous stream of time slices that the environment sends to the agent. Each slice is the full observable state of the environment at that instant, even when no event fires.
 
-A user instruction can change the goal. A tool result updates what the agent knows. And the environment itself can change independently of both.
-
-In ESDA, an [environment adapter](docs/adapters.md#add-an-environment) continuously tracks state by listening for events or sampling the environment. The agent receives relevant updates without having to ask for them. A change alone can trigger a new decision, even while the model is still working on the previous one.
+In ESDA, the [environment adapter](docs/adapters.md#add-an-environment) tracks state and pushes updates to the agent without waiting for it to ask. A change alone can trigger the next decision.
 
 > **The environment keeps evolving. The agent keeps adapting.**
 
@@ -42,13 +40,27 @@ ESDA is a general-purpose agent framework. Browser automation is its first appli
 
 ## From quasi-streaming to native streaming
 
-The environment can change several times while a model generates one reply. The models we use typically learn to interact through turn-based examples, with a fixed input for each response. ESDA filters the stream of observations to fit that pattern.
+A model trained for native streaming could receive [every frame in sequence](#what-happens-between-two-screenshots), including stretches when nothing changes. The model itself would learn what to pay attention to, when to act, and what to do.
 
-**In today’s quasi-streaming loop, the adapter selects keyframes.** With `runBrowser`, sampling continues during inference. Only selected screenshots reach the model. Intermediate frames stay local. When a change invalidates a pending decision, the [core loop](src/core/loop.js) can cancel the request and send the latest state with the same goal and history.
+Most language models today learn to interact one turn at a time, with a fixed input for each response. ESDA’s quasi-streaming loop adapts continuous input to that pattern.
 
-**Our research goal is native streaming.** The model would receive the full observable state at each time step, including stretches when nothing changes. Trained on [continuous sequences of states, actions, and outcomes](#what-happens-between-two-screenshots), it could learn to detect changes, judge which ones matter, and decide when to act or wait.
+**Environment monitoring and model inference run in parallel.** By default, `runBrowser` keeps sampling the screen at short intervals while the model works. The adapter compares frames locally and sends only selected keyframes, such as a stable view after a significant change.
 
-## How the loop works in a browser
+Some changes also invalidate a pending decision. If the page redirects or the viewport changes size, the [core loop](src/core/loop.js) can cancel the request and start a new one with the latest view, the original goal, and the conversation history.
+
+## The browser agent
+
+**ESDA’s browser agent works end to end, from the rendered screen to mouse and keyboard actions.** Screenshots are its only source of page content. The next screenshot shows the result of each action batch.
+
+### Why use vision alone?
+
+When you move from a desktop spreadsheet to one in a browser, you already know how to select a range. You drag across the cells and check the highlight. You can do that without knowing how the software represents a cell.
+
+One spreadsheet might give each cell its own HTML element in the DOM. Another might draw the entire grid on a single canvas. A desktop application might expose a tree of native controls. If the agent relies on these intermediate representations, each one can require a separate harness to read state and execute actions, plus training to use it.
+
+**The screen is the interface all three share.** Inspired by Rich Sutton’s [The Bitter Lesson](https://www.cs.utexas.edu/~eunsol/courses/data/bitter_lesson.pdf), we want to train one model on sequences of screenshots and actions across applications. The test is whether it can learn to select cells in one spreadsheet and apply that skill in another it has never seen.
+
+### How the loop works in a browser
 
 You ask the agent to download a report. The page says **Generating report**. While the model is deciding what to do, the site automatically redirects to the download page. **The redirect alone [triggers the next model call](docs/architecture.md#watching-during-inference).** The agent has yet to send its first input. With the new screenshot, it can go straight to **Download**.
 
