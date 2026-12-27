@@ -52,9 +52,9 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.16.0",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "prettier": "3.10.3",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "prettier": {
     "printWidth": 110,
